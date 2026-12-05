@@ -1730,6 +1730,20 @@ def get_status():
 
 
 # ── Punch action ──────────────────────────────────────────────────────────────
+def _click(locator, log, what):
+    """Click; if another element covers it (e.g. a Keka announcement modal),
+    fire the click on the element itself so the overlay can't intercept it.
+    Any other click error, or a dispatch_event failure, propagates."""
+    try:
+        locator.click(timeout=5_000)
+    except PlaywrightError as e:
+        if "intercepts pointer events" not in str(e):
+            raise          # e.g. a disabled button: don't force its handler
+        log.warning("click on %s blocked (%s) — clicking the element directly",
+                    what, str(e).partition("\n")[0])
+        locator.dispatch_event("click", timeout=1_000)
+
+
 def click_punch(page, log, action):
     """
     Clock in/out on the attendance page. This tenant uses a TWO-STEP flow:
@@ -1762,11 +1776,12 @@ def click_punch(page, log, action):
         try:
             btn = page.locator(sel)
             if btn.count() > 0 and btn.first.is_visible():
-                btn.first.click()
+                _click(btn.first, log, f"primary punch-{action} {sel}")
                 log.info("Clicked primary punch-%s: %s", action, sel)
                 clicked = True
                 break
-        except Exception:
+        except Exception as e:
+            log.warning("Primary punch-%s %s failed: %s", action, sel, str(e).partition("\n")[0])
             continue
     if not clicked:
         return False
@@ -1777,10 +1792,11 @@ def click_punch(page, log, action):
         try:
             confirm = page.locator(f'button:text-is("{ct}"), a:text-is("{ct}")')
             if confirm.count() > 0 and confirm.first.is_visible():
-                confirm.first.click()
+                _click(confirm.first, log, f"confirm punch-{action} {ct}")
                 log.info("Clicked confirm punch-%s: %s", action, ct)
                 return True
-        except Exception:
+        except Exception as e:
+            log.warning("Confirm punch-%s %s failed: %s", action, ct, str(e).partition("\n")[0])
             continue
 
     log.warning("No confirm button for punch-%s — treating primary click as final", action)

@@ -34,17 +34,24 @@ class FakeLocator:
     def count(self):
         return 0
 
+    def is_visible(self):
+        return False
+
 
 class FakePage:
     def __init__(self, appears):
         self.locator_obj = FakeLocator(appears)
+        self.waited = 0                  # fake clock: ms passed to wait_for_timeout
 
     def locator(self, sel):
         return self.locator_obj
 
+    def wait_for_timeout(self, ms):
+        self.waited += ms
+
 
 def test_true_when_a_punch_button_renders():
-    assert kc.wait_for_attendance_ready(FakePage(True)) is True
+    assert kc.wait_for_attendance_ready(SwapPage(swap_at=0)) is True
 
 
 def test_false_when_the_page_never_renders():
@@ -79,6 +86,59 @@ def test_callers_can_shorten_the_wait():
     assert captured["timeout"] == 30_000
 
 
+class SwapPage(FakePage):
+    """Clocked in: Keka first draws a placeholder "Web Clock-In", then swaps in
+    the real "Web Clock-out" after `swap_at` polls (measured: 120-300 ms)."""
+    def __init__(self, swap_at):
+        super().__init__(True)
+        self.swap_at, self.polls = swap_at, 0
+
+    def wait_for_timeout(self, ms):
+        super().wait_for_timeout(ms)
+        self.polls += 1
+
+    def locator(self, sel):
+        page, base = self, self.locator_obj
+
+        class L:
+            first = property(lambda s: s)
+            def or_(s, other): return s
+            def wait_for(s, **k): base.wait_for(**k)
+            def count(s):
+                label = kc.PUNCH_TEXT["in" if page.polls < page.swap_at else "out"]
+                return 1 if label in sel else 0
+            def is_visible(s): return s.count() > 0
+        return L()
+
+
+def test_waits_out_the_placeholder_clock_in_button():
+    # Dec 8, 20:00: returned on the placeholder, the guard read "Already clocked OUT".
+    page = SwapPage(swap_at=3)
+    assert kc.wait_for_attendance_ready(page) is True
+    assert page.polls > page.swap_at
+    assert kc._shown(page, kc.PUNCH_TEXT["out"]) and not kc._shown(page, kc.PUNCH_TEXT["in"])
+    assert page.waited == 300 + 1500             # settled for settle_ms after the swap
+
+
+def test_stable_page_returns_after_settle_ms():
+    page = SwapPage(swap_at=0)
+    assert kc.wait_for_attendance_ready(page, settle_ms=1500) is True
+    assert page.waited == 1500
+
+
+def test_flapping_page_returns_true_at_the_cap_and_warns():
+    class Flap(SwapPage):
+        def locator(self, sel):
+            self.swap_at = self.polls + 1 if self.polls % 2 else self.polls
+            return super().locator(sel)
+    class Log:
+        def __init__(self): self.warnings = []
+        def warning(self, msg, *a): self.warnings.append(msg % a if a else msg)
+    page, log = Flap(0), Log()
+    assert kc.wait_for_attendance_ready(page, log, settle_cap_ms=1000) is True
+    assert page.waited == 1000 and "kept changing" in log.warnings[0]
+
+
 def test_failure_is_logged(caplog):
     class Log:
         def __init__(self): self.warnings = []
@@ -99,6 +159,8 @@ class PunchPage:
         self.logged_in = False
         self.shows = kc.PUNCH_TEXT["out"]          # clocked in
         self.stuck = False
+        self.placeholder = False   # "Web Clock-In" until something waits for Clock-out
+        self.hidden = set()        # labels in the DOM but not visible
 
     def locator(self, sel):
         page = self
@@ -109,10 +171,19 @@ class PunchPage:
             def wait_for(s, **k):
                 if page.stuck:
                     raise PlaywrightError("Timeout 30000ms exceeded.")
+                if kc.PUNCH_TEXT["out"] in sel:      # Keka's data request lands
+                    page.placeholder = False
+                if "visible=true" in sel and not s.count():
+                    raise PlaywrightError("Timeout 10000ms exceeded.")
             def count(s):
                 if sel == kc.LOGIN_BUTTON:
                     return 0 if page.logged_in else 1
-                return 1 if page.logged_in and page.shows in sel else 0
+                if not page.logged_in:
+                    return 0
+                shows = kc.PUNCH_TEXT["in"] if page.placeholder else page.shows
+                hidden = "visible=true" not in sel and any(h in sel for h in page.hidden)
+                return 1 if shows in sel or hidden else 0
+            def is_visible(s): return s.count() > 0
         return L()
 
     def wait_for_timeout(self, ms): pass
@@ -180,6 +251,22 @@ def test_skipped_punch_is_not_history_as_a_real_punch(punch):
     punch.run("out")
     assert punch.clicks == []
     assert punch.history() == [("info", "Already clocked out — no double-punch")]
+
+
+def test_placeholder_or_hidden_button_does_not_skip_the_punch(punch):
+    # Dec 8: clocked in, but Keka's placeholder "Web Clock-In" outlasted the
+    # settle on a slow network and the clock-out was skipped as "Already clocked out".
+    punch.page.logged_in = punch.page.placeholder = True
+    punch.run("out")
+    assert punch.clicks == [True]
+    assert [k for k, _ in punch.history()] == ["out"]
+    log = open(kc.os.path.join(os.path.dirname(kc.HISTORY_FILE), "punch.log")).read()
+    assert "Already clocked" not in log and "placeholder" in log
+    # A hidden "Web Clock-out" must not read as already clocked in.
+    punch.page.shows, punch.page.hidden = kc.PUNCH_TEXT["in"], {kc.PUNCH_TEXT["out"]}
+    punch.run("in")
+    assert punch.clicks == [True, True]
+    assert [k for k, _ in punch.history()] == ["out", "in"]
 
 
 def test_no_stale_session_save_when_the_lock_timed_out(punch, monkeypatch):

@@ -91,7 +91,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 # Single source of truth for the app version. release.yml reads THIS for the
 # Nuitka product-version, and the in-app update check compares it against the
 # latest GitHub release tag — so bumping this one line is what a release needs.
-APP_VERSION = "1.0.23"
+APP_VERSION = "1.0.24"
 GITHUB_REPO = "Quantum-vik/keka-automate"
 
 # True when running as a Nuitka-compiled binary (no source tree, no venv).
@@ -1001,7 +1001,33 @@ def on_login_page(page):
             or page.locator(LOGIN_BUTTON).count() > 0)
 
 
-def wait_for_attendance_ready(page, log=None, timeout=120_000):
+def _shown(page, label):
+    """True if an element with exactly this text is VISIBLE; hidden ones don't count."""
+    return page.locator(f'text="{label}" >> visible=true').count() > 0
+
+
+def _already_clocked(page, action, log):
+    """The idempotency check: the page shows the OTHER action's button. Only
+    "Web Clock-In" is ambiguous — it is also Keka's placeholder while clocked
+    in, and on a slow network it can outlast the settle. So before skipping a
+    clock-out, give the real "Web Clock-out" 10s to turn up."""
+    other = "out" if action == "in" else "in"
+    if not _shown(page, PUNCH_TEXT[other]):
+        return False
+    if action == "out":
+        try:
+            page.locator(f'text="{PUNCH_TEXT["out"]}" >> visible=true').first.wait_for(
+                state="visible", timeout=10_000)
+            log.info("\"%s\" was Keka's placeholder — \"%s\" appeared, punching",
+                     PUNCH_TEXT["in"], PUNCH_TEXT["out"])
+            return False
+        except PlaywrightError:
+            pass
+    return True
+
+
+def wait_for_attendance_ready(page, log=None, timeout=120_000,
+                              settle_ms=1500, settle_cap_ms=10_000):
     """Block until the attendance page has actually drawn its punch button.
 
     The URL is already /me/attendance/logs while Keka is still showing its
@@ -1028,7 +1054,15 @@ def wait_for_attendance_ready(page, log=None, timeout=120_000):
 
     The login button is in the race too, so a dead session returns False in
     seconds instead of after the full timeout; callers check on_login_page().
+
+    The first button is not the answer yet. Clocked in, Keka first draws a
+    placeholder "Web Clock-In", then swaps in the real "Web Clock-out" 120-300 ms
+    later (measured over 3 loads, 100 ms sampling). Returning on the placeholder
+    made Dec 8's 20:00 clock-out log "Already clocked OUT" and skip. So once a
+    punch button shows, wait until the visible In/Out state has held for
+    settle_ms; if it keeps changing past settle_cap_ms, warn and return True.
     """
+    settling = False
     try:
         page.locator(f'text="{PUNCH_TEXT["in"]}"').or_(
             page.locator(f'text="{PUNCH_TEXT["out"]}"')
@@ -1037,9 +1071,25 @@ def wait_for_attendance_ready(page, log=None, timeout=120_000):
             if log:
                 log.warning("Keka showed its sign-in page instead of attendance")
             return False
-        return True
+        settling = True
+        state = (_shown(page, PUNCH_TEXT["in"]), _shown(page, PUNCH_TEXT["out"]))
+        stable = waited = 0
+        while stable < settle_ms:
+            if waited >= settle_cap_ms:
+                if log:
+                    log.warning("Punch button kept changing for %ds — reading it anyway",
+                                settle_cap_ms // 1000)
+                break
+            page.wait_for_timeout(100)
+            waited += 100
+            now = (_shown(page, PUNCH_TEXT["in"]), _shown(page, PUNCH_TEXT["out"]))
+            stable = stable + 100 if now == state and any(now) else 0
+            state = now
+        return page.locator(LOGIN_BUTTON).count() == 0
     except PlaywrightError:
-        if log:
+        if log and settling:
+            log.warning("Attendance page changed during the wait for its punch button")
+        elif log:
             log.warning("Attendance page still had not rendered after %ds",
                         timeout // 1000)
         return False
@@ -1723,8 +1773,8 @@ def get_status():
                 return "dead"
             return classify_session_page(
                 page.url,
-                page.locator(f'text="{PUNCH_TEXT["out"]}"').count() > 0,
-                page.locator(f'text="{PUNCH_TEXT["in"]}"').count() > 0)
+                _shown(page, PUNCH_TEXT["out"]),
+                _shown(page, PUNCH_TEXT["in"]))
         finally:
             b.close()
 
@@ -2157,7 +2207,7 @@ def _punch_once(action, log, scheduled):
             # page shows the OTHER action's button. Logged as kind "info": the
             # UI reads "in"/"out" history back as real punch timestamps.
             other = "out" if action == "in" else "in"
-            if page.locator(f'text="{PUNCH_TEXT[other]}"').count() > 0:
+            if _already_clocked(page, action, log):
                 log.info("Already clocked %s — nothing to do", action.upper())
                 log_history("info", f"Already clocked {action} — no double-punch")
                 browser.close()
@@ -2170,7 +2220,7 @@ def _punch_once(action, log, scheduled):
                 log.warning("Punch-%s button not found — reloading and retrying", action)
                 goto_resilient(page, ATTENDANCE_URL, log, settle_ms=0)
                 reach_attendance()
-                if page.locator(f'text="{PUNCH_TEXT[other]}"').count() > 0:
+                if _already_clocked(page, action, log):
                     log.info("Already clocked %s after reload — nothing to do", action.upper())
                     log_history("info", f"Already clocked {action} — no double-punch")
                     browser.close(); cleanup_pngs(log); return
@@ -2194,7 +2244,7 @@ def _punch_once(action, log, scheduled):
                 log.warning("Punch-%s not confirmed yet — reloading to check", action)
                 goto_resilient(page, ATTENDANCE_URL, log, settle_ms=0)
                 wait_for_attendance_ready(page, log)
-                if page.locator(f'text="{PUNCH_TEXT[other]}"').count() == 0:
+                if not _shown(page, PUNCH_TEXT[other]):
                     shot = tmp_path(f"keka_punch{action}_unconfirmed_{datetime.now():%Y%m%d_%H%M%S}.png")
                     page.screenshot(path=shot)
                     punch_failed(action, log,

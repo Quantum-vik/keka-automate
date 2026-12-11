@@ -120,11 +120,11 @@ Four crates, one per layer. Cargo's dependency graph enforces the split.
 | `keka-infra`  | Adapters (data services, IO)  | File-backed repositories, Keka HTTP client, browser sign-in, OS scheduler, notifier, machine id | Rune, axum                               |
 | `auto-keka`   | Presentation + wiring         | CLI, Rune window, phone server, `wiring.rs` (the one place that builds live adapters)           | (top layer)                              |
 
-- **Ports.** `keka-app/src/ports.rs` declares `KekaApi`, `TokenEndpoint`, `SignIn`, `SessionRepo`, `SettingsRepo`,
-  `HistoryRepo`, `TimeoffRepo`, `PauseRepo`, `LicenseRepo`, `Scheduler`, `Notifier`, `Clock`, `UpdateSource`. A service
-  takes only the ports it uses, as plain generics or one small struct of them (e.g. `PunchServices`); there is no
-  global `Ports` bundle (static dispatch, no `async-trait`). Port methods return `impl Future + Send`. `keka-infra` implements them for real; tests use in-memory
-  fakes.
+- **Ports.** `keka-app/src/ports.rs` declares `KekaApi`, `TokenEndpoint`, `SessionRepo`, `SettingsRepo`, `PunchFiles`,
+  `Scheduler`, `Notifier` and `Clock`. A service takes only the ports it uses, as plain generics or one small struct of
+  them (`PunchServices`); there is no global `Ports` bundle (static dispatch, no `async-trait`). Port methods return
+  `impl Future + Send`. `keka-infra` implements them; tests use the fakes in `keka-app/src/test_fakes.rs`, and the
+  window's data commands go through `auto-keka/src/ui/bridge.rs` to the infra stores.
 - **Data services.** One repository per file (`session.json`, `.env`, `history.jsonl`, `timeoff.json`, `paused.flag`,
   `license.key`, `remote_token`). All share one atomic writer (`.tmp` + rename, 0600) and `session.lock`.
 - **Timer runs need no display.** `main.rs` parses the CLI before any UI init; `--punch` / `--check` go straight to the
@@ -148,39 +148,36 @@ keka-automate/                       branch rust-rewrite
 ├── rustfmt.toml  clippy.toml        style_edition = "2024"; unwrap allowed in tests
 ├── crates/
 │   ├── keka-domain/src/             types and rules; no IO, no async
-│   │   ├── lib.rs  error.rs
-│   │   ├── attendance.rs            DaySummary, InOutPair, DayState, today_state()
-│   │   ├── punch.rs                 PunchAction, PunchWindow, RetryPolicy, catch-up rule
-│   │   ├── schedule.rs              WorkSchedule, ClockTime ("HH:MM")
-│   │   ├── session.rs               AccessToken, RefreshToken (redacted Debug), TokenSet
-│   │   ├── license.rs               LicenseKey, LicenseClaims, MachineId, verify()
-│   │   ├── history.rs  timeoff.rs   HistoryEntry/Kind; TimeOff/OffKind
-│   │   └── stats.rs                 WeekStrip, Stats, CSV rows
-│   ├── keka-app/                    business logic (BLL)
-│   │   ├── src/
-│   │   │   ├── lib.rs  error.rs     AppError → exit codes 0 / 1 / 2
-│   │   │   ├── ports.rs             the traits above + Ports bundle
-│   │   │   ├── punch.rs  punch/     PunchService: gates.rs  attempt.rs  retry.rs
-│   │   │   ├── auth.rs              token → refresh → sign-in → NeedsUser
-│   │   │   ├── watchdog.rs  status.rs  settings.rs  license.rs  shadow.rs
-│   │   └── tests/                   services against in-memory fakes (fakes.rs)
+│   │   ├── lib.rs                   crate doc, to_hex
+│   │   ├── attendance.rs            DaySummary, TimeEntry, TodayState, today_state(as_of)
+│   │   ├── punch.rs                 PunchAction, PunchGates, WorkSchedule, decide_scheduled_punch, catch-up rule
+│   │   ├── session.rs               AccessToken, RefreshToken, IdToken (redacted Debug), TokenSet
+│   │   ├── license.rs               LicenseClaims, MachineId, verify_license_key()
+│   │   ├── history.rs  time_off.rs  HistoryEntry/Kind; TimeOff/TimeOffKind
+│   │   └── stats.rs                 week strip, stats, CSV rows, last failure, unclosed day
+│   ├── keka-app/src/                business logic (BLL)
+│   │   ├── lib.rs  error.rs         AppError → exit codes 0 / 1 / 2
+│   │   ├── ports.rs                 the traits above
+│   │   ├── punch.rs                 run_punch: gates, retries, lock, Punched / Skipped(reason)
+│   │   ├── auth.rs                  obtain_access_token: token → refresh under the lock → NeedsSignIn
+│   │   ├── schedule.rs              apply_schedule: install, then save; roll back on failure
+│   │   ├── watchdog.rs  shadow.rs   --check; read-only shadow decision
+│   │   └── test_fakes.rs            in-memory fakes for the tests
 │   ├── keka-infra/                  adapters: data services and outside systems
 │   │   ├── src/
 │   │   │   ├── lib.rs  paths.rs
-│   │   │   ├── store.rs  store/     atomic.rs lock.rs env_file.rs session_file.rs history_file.rs
-│   │   │   │                        timeoff_file.rs pause_flag.rs license_file.rs token_file.rs
+│   │   │   ├── store.rs  store/     atomic.rs lock.rs env_file.rs session_file.rs history_file.rs time_off_file.rs
+│   │   │   │                        (store.rs: pause flag, failure-dismissed, license key, remote token)
 │   │   │   ├── keka.rs  keka/       client.rs (KekaApi)  token.rs (TokenEndpoint)  dto.rs
-│   │   │   ├── browser.rs  browser/ cft.rs  signin.rs (SignIn: visible window, wait for tokens, export)
-│   │   │   ├── os.rs  os/           clock.rs machine_id.rs notifier.rs
-│   │   │   │                        scheduler/ systemd.rs cron.rs launchd.rs schtasks.rs autostart.rs
-│   │   │   └── update.rs            GitHub latest release
+│   │   │   ├── browser.rs  browser/ chrome_for_testing.rs  signin.rs (visible window, wait for tokens, export)
+│   │   │   └── os.rs  os/           machine_id.rs  scheduler.rs  scheduler/ systemd.rs cron.rs launchd.rs
+│   │   │                            schtasks.rs autostart.rs   (os.rs: system clock, desktop notifier)
+│   │   ├── examples/                refresh_session_once, sign_in_once, capture_clock_in_request
 │   │   └── tests/                   wiremock fake Keka, temp data folders, fixtures
 │   └── auto-keka/                   binary: presentation and wiring
 │       ├── src/
-│       │   ├── main.rs  cli.rs  wiring.rs
-│       │   ├── ui.rs  ui/           Rune window (below)
-│       │   └── server.rs  server/   routes.rs events.rs token.rs (phone page)
-│       ├── assets/                  icon.png, fonts/ (bundled condensed font)
+│       │   ├── main.rs  cli.rs  logging.rs  wiring.rs
+│       │   └── ui.rs  ui/           Rune window (below)
 │       └── tests/                   cli.rs (exit codes), ui.rs (headless), snapshots/
 ├── ui/index.html                    phone page; moves to crates/auto-keka/web/ at cutover
 ├── fixtures/  packaging/  .github/workflows/
@@ -193,17 +190,16 @@ Views are pure functions of `UiState`; every action is a `Command` handed to a `
 `bridge.rs`, so no view calls the network.
 
 ```
-ui.rs                    App setup: 860×760 (min 560×640), frameless, single_instance, tray, login_item
+ui.rs                    App setup: 860×760 (min 560×640), frameless, single_instance, tray
 ui/
-├── state.rs             UiState = AppState from StatusService + UI-only fields
-├── commands.rs          Command: ClockIn, ClockOut, Refresh, SignIn, ApplySchedule, …
-├── bridge.rs            tokio ⇄ UI: run a Command on a service, wake with new state
+├── state.rs             UiState: today's state, history stats, pause, time off, banners, running commands
+├── commands.rs          Command (ClockIn, ClockOut, Refresh, SignIn, ApplySchedule, RepairSchedule, …) and Outcome
+├── bridge.rs            Services: runs each Command on tokio, wakes the window with the outcome
 ├── gates.rs             license → setup → onboarding → main
 ├── theme.rs             rune-kit Kit from DESIGN.md tokens, light and dark
-├── tray.rs              tray / macOS menu bar
-├── views.rs  views/     titlebar.rs  license_gate.rs  setup.rs  main_view.rs
-│                        onboarding.rs onboarding/ (account signin schedule done)
-│                        settings.rs settings/ (account schedule timeoff pause export updates)
+├── tray.rs              tray / macOS menu bar; close-to-tray only when a tray host shows the icon
+├── scenes.rs  tests.rs  named sample states for snapshots; headless tests
+├── views.rs  views/     titlebar.rs  license_gate.rs  setup.rs  main_view.rs  onboarding.rs  settings.rs
 └── widgets.rs widgets/  status_hero.rs  next_punch.rs  device_pass.rs  week_strip.rs
                          stats_row.rs  activity_list.rs  banners.rs
 ```
@@ -480,13 +476,13 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | `windows-registry` | 0.101.0 | infra (Windows) | `MachineGuid` |
 | `tempfile` | 3.27.0 | infra | atomic writes (also tests). No `fd-lock` / `dirs`: std's `File::try_lock` does the lock, and `dirs` ignores an `%APPDATA%` override |
 | `chrono` | 0.4.46 | domain, app, infra | local time (tenant URLs use `reqwest::Url`) |
-| `tracing`, `tracing-subscriber`, `file-rotate` | 0.1.44, 0.3.23, 0.9.0 | app, infra, bin | logs, 1 MB × 3 rotation |
+| `tracing`, `tracing-subscriber` | 0.1.44, 0.3.23 | app, infra, bin | logs; rotation is hand-written (1 MB × 3) |
 | `notify-rust` | 4.19.0 | infra | notifications from timer runs |
 | `clap` (derive) | 4.6.10 | bin | CLI |
 | `axum`, `tokio-stream` | 0.8.9, 0.1.19 | bin | phone server, SSE (Phase 8, on hold) |
 | `rand`, `subtle`, `qrcode` | 0.10.5, 2.6.1, 0.15.0 | bin | remote token, constant-time check, QR |
 | `rune` | git `bf4d064` | bin | window, tray, single instance, headless UI tests |
-| dev: `wiremock`, `assert_cmd` | 0.6.5, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |
+| dev: `wiremock` | 0.6.5 | tests | fake Keka (CLI exit codes use std `Command`) |
 
 Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer needed unless the password fallback is built.
 
@@ -514,6 +510,6 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 6 — Punch engine (code done locally; real punch blocked until the U1 capture on Mon 14 Dec)
 - [ ] Phase 7 — CLI, watchdog, schedules (code done locally; jobs match 1.0.24 byte for byte; real install tested on the VMs in Phase 10)
 - [ ] Phase 8 — Phone server (on hold)
-- [ ] Phase 9 — Rune UI
+- [ ] Phase 9 — Rune UI (built and merged 12 Dec; real window check with the user pending)
 - [ ] Phase 10 — Packaging and release
 - [ ] Phase 11 — Cutover

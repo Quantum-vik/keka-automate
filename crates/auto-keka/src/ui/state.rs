@@ -39,7 +39,7 @@ pub enum License {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionExpiry {
-    // Keka's two-factor remember-me cookie: sign-ins without a one-time code until then.
+    // Keka's two-factor remember-me cookie: it skips the one-time code while it lasts.
     DevicePass(NaiveDateTime),
     AccessToken(NaiveDateTime),
 }

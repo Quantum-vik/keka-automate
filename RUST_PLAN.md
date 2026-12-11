@@ -19,7 +19,7 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
 | Desktop UI          | Rune, pinned to one `dev` SHA (currently `bf4d0641256101a555dff97b78e383d4a8830952`)                                  |
 | macOS Swift client  | **Dropped**. Rune is native on macOS (menu bar via `App::tray`)                                                       |
 | Punch and status    | Keka JSON API with a Bearer token, not page clicks                                                                    |
-| Browser             | Only for sign-in (captcha and OTP), via CDP. Chrome for Testing is downloaded into the app's private folder           |
+| Sign-in             | **OAuth in a visible window.** The app opens Keka's own sign-in page in Chrome for Testing (downloaded into the app's private folder, driven via CDP); the user signs in with Microsoft, password or mobile OTP; Keka's page runs its own OIDC + PKCE flow, and the app exports the tokens it stores. Refresh tokens keep the app signed in after that. No stored password, no captcha OCR |
 | Phone remote        | Kept. The Rust HTTP server serves the existing `ui/index.html` and its fetch shim, so the phone page is not rewritten |
 | Python seller tools | `tools/gen_license.py` and the license manager stay in Python (seller-only, never shipped)                            |
 
@@ -30,8 +30,11 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
 2. **Commit `feat/license-manager` first?** (Phase 1) The license fixtures are minted with `gen_license.py`.
 3. **Drop `--serve` and `sidecar.json`?** (Phase 8) Only the Swift client used them. The plan below drops them and
    moves the smoke test to `--version` plus a headless `--snap`.
-4. **Keep the password in `.env` for 2.0?** (Phase 4) The plan keeps it there. `rune::credentials` (OS keychain) may be
-   unreachable from timer jobs, so it is listed for later.
+4. ~~Keep the password in `.env`?~~ **Decided 11 Dec: OAuth sign-in, no stored password.** 2.0 never writes
+   `KEKA_PASSWORD`. An existing value in `.env` is left alone (1.0.24 still uses it after a rollback) and only read if
+   the password fallback in Phase 5 is ever built.
+5. **Build the password + captcha fallback?** (after Phase 3's shadow run) Only if the shadow run shows refresh tokens
+   dying while nobody is at the machine, so unattended re-login is really needed.
 
 ## What we know about Keka (read-only probes, 9–11 Dec 2026)
 
@@ -49,6 +52,9 @@ Verified:
 - **Clock-in call** (from Keka's JS): `saveWebclockinAttendanceRequest = (e,i) => post(`${attendanceApiUrl}/webclockin`, e, i)`,
   i.e. `POST …/attendance/webclockin`. The body is the page's `punchDetails`: `punchStatus` (In/Out),
   `manualClockinType = WebClockIn`, plus a timestamp. **The exact fields are not yet captured.**
+- **Sign-in page** (read-only probe, 11 Dec): `app.keka.com/Account/Login` offers **Continue with Microsoft**,
+  **Continue with Password** and **Continue with Mobile**. The tenant page redirects there through
+  `/connect/authorize` with `response_type=code`, `redirect_uri=https://<tenant>.keka.com`, PKCE and a nonce.
 - **Sign-in:** OIDC authorization code with PKCE.
   - Issuer `https://app.keka.com`, token endpoint `https://app.keka.com/connect/token`, which supports `refresh_token`.
   - Client id `987cc971-fc22-4454-99f9-16c078fa7ff6`, scope `offline_access kekahr.api hiro.api`.
@@ -90,7 +96,7 @@ would have punched at 11:35.
 | Surface        | Must stay identical                                                                                                                                                               |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI flags      | `--punch in\|out [--scheduled]`, `--check`, `--version`, `--app-path`, `--machine-id`, `--help`                                                                                   |
-| Exit codes     | 0 ok, 1 retryable failure, 2 needs the user (OTP or tesseract)                                                                                                                    |
+| Exit codes     | 0 ok, 1 retryable failure, 2 needs the user (sign in again)                                                                                                                        |
 | Data dir       | Linux `$XDG_DATA_HOME\|~/.local/share/Auto-Keka`, macOS `~/Library/Application Support/Auto-Keka`, Windows `%APPDATA%\Auto-Keka`                                                  |
 | Files          | `.env` keys, `history.jsonl` lines `{ts,time,date,kind,msg}`, `timeoff.json`, `paused.flag`, `failure_dismissed`, `license.key`, `remote_token`                                   |
 | `session.json` | Stays in Playwright storage-state format (`cookies[]`, `origins[].localStorage[]`). Only one writer at a time, under `session.lock`, so 1.0.24 can still read it after a rollback |
@@ -160,7 +166,7 @@ keka-automate/                       branch rust-rewrite
 │   │   │   ├── store.rs  store/     atomic.rs lock.rs env_file.rs session_file.rs history_file.rs
 │   │   │   │                        timeoff_file.rs pause_flag.rs license_file.rs token_file.rs
 │   │   │   ├── keka.rs  keka/       client.rs (KekaApi)  token.rs (TokenEndpoint)  dto.rs
-│   │   │   ├── browser.rs  browser/ cft.rs  signin.rs (SignIn)  ocr.rs
+│   │   │   ├── browser.rs  browser/ cft.rs  signin.rs (SignIn: visible window, wait for tokens, export)
 │   │   │   ├── os.rs  os/           clock.rs machine_id.rs notifier.rs
 │   │   │   │                        scheduler/ systemd.rs cron.rs launchd.rs schtasks.rs autostart.rs
 │   │   │   └── update.rs            GitHub latest release
@@ -206,6 +212,8 @@ ui/
 | Module files | `name.rs` + `name/`, never `mod.rs`; enforced by Clippy `mod_module_files`                                                    | Rust Book ch. 7, Clippy          |
 | Naming       | `UpperCamelCase` types/traits, `snake_case` fns/modules, `SCREAMING_SNAKE` consts; crates `keka-app` / `keka_app`             | C-CASE                           |
 | Methods      | No `get_` getters; `as_` / `to_` / `into_` conversions; errors named verb–object–`Error` (`ParseClockTimeError`)              | C-GETTER, C-CONV, C-WORD-ORDER   |
+| Readable names | Functions are verb phrases saying exactly what they do (`read_history`, `verify_license_key`, `acquire_session_lock`); no `process` / `handle` / `helper`. Variables are full words (`license_key`, not `lk`); units in names (`expires_at_ms`); booleans as questions (`is_expired`); tests named for the behaviour they check | Team rule; Clippy `min_ident_chars`, `many_single_char_names`, `similar_names` |
+| Idiomatic Rust | Match 1.0's behaviour on real data, not Python's implementation. Use std and the chosen crates (`trim`, `split_once`, `base64` URL-safe engine, `serde_json`, `std::fs`, `chrono`, std `File::try_lock`) instead of re-creating Python helpers; custom code only where a real input differs, with a one-line comment naming it | Team rule |
 | Types        | Newtypes `AccessToken`, `MachineId`, `ClockTime`, `TenantUrl`; enums instead of `bool` args (`PunchAction`)                    | C-NEWTYPE, C-CUSTOM-TYPE         |
 | Errors       | One `thiserror` enum per crate, `Error + Send + Sync`; `anyhow` only in the binary; no `unwrap` / `expect` outside tests        | C-GOOD-ERR                       |
 | Traits       | `Debug` on every public type; tokens get a redacted hand-written `Debug`; serde only on stored or sent types                  | C-COMMON-TRAITS, C-DEBUG, C-SERDE |
@@ -226,10 +234,13 @@ print_stdout = "deny"    # the CLI's output uses #[allow(..., reason = "CLI outp
 dbg_macro = "deny"
 todo = "deny"
 mod_module_files = "deny" # bans mod.rs
+min_ident_chars = "deny"  # no one-letter names except i, j, x, y
+many_single_char_names = "deny"
 ```
 
 Restriction lints are picked one by one; Clippy warns against enabling the whole group. `clippy.toml` sets
-`allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`.
+`allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`, and
+`allowed-idents-below-min-chars = ["i", "j", "x", "y", "..", "_"]`.
 
 ## Phases
 
@@ -244,8 +255,10 @@ while the rest is built.
   `refresh_token` and the client id. Record whether it rotates and the new expiry. Write the rotated tokens back
   under the lock.
 - **U3:** log `summary`'s today row at clock-in, clock-out, and on a day off. Settle the state rule.
-- **CDP check:** a 50-line `chromiumoxide` program logs in with password and captcha on Linux, then exports cookies
-  and localStorage.
+- **CDP check** (needs the user at the machine, about one minute): a 50-line program opens a **visible** Chrome for
+  Testing window at the tenant URL; the user signs in with any method; the program waits until the tenant origin's
+  localStorage holds `access_token` and `refresh_token`, then exports cookies and localStorage to a scratch file in
+  `session.json` shape. Try `chromiumoxide` first, `headless_chrome` if it fails.
 - **Exit:** U1–U3 written into this file with real field names. The CDP program reaches the attendance page.
 
 ### Phase 1 — Scaffold and golden fixtures
@@ -266,7 +279,8 @@ while the rest is built.
 ### Phase 2 — Data layer and license
 
 - Paths, `.env` read/update (BOM, quotes, env-wins for credentials), history append/read, time off, pause,
-  failure-dismissed, `session.lock` (`fd-lock`), atomic `.tmp`+rename at 0600.
+  failure-dismissed, `session.lock` (std `File::try_lock`: `flock` on unix, `LockFileEx` on Windows, both exclude 1.0's lock), atomic write via
+  `tempfile` (unique tmp, 0600, `persist`).
 - License verify and `machine_id` for macOS (`ioreg`), Windows (registry `MachineGuid`) and Linux
   (`/etc/machine-id`, `/var/lib/dbus/machine-id`).
 - **Exit:** every fixture round-trips. `machine_id` matches Python on all 3 CI OSes, and license vectors give the same
@@ -291,8 +305,8 @@ while the rest is built.
 - `AuthManager::token()`:
   1. use the stored token if it has more than 10 min left;
   2. otherwise refresh (U2) and write the result to `session.json` under the lock;
-  3. otherwise browser login (Phase 5);
-  4. if an OTP is needed, exit 2.
+  3. otherwise, when run by a timer: notify "Sign in to Keka" and exit 2. When the window is open: start the Phase 5
+     sign-in.
 - One writer for `session.json`. Rotation is written in the same lock section as the refresh.
 - **Exit:** tests against a fake token endpoint cover rotate, invalid_grant and 5xx. One real refresh on this machine
   is done with a backup taken first.
@@ -300,10 +314,17 @@ while the rest is built.
 ### Phase 5 — Browser sign-in
 
 - Download Chrome for Testing (pinned version) into the private folder; repair it if it's missing.
-- CDP sign-in: Continue with Password, captcha OCR (screenshot → threshold 230 → 4× scale → `tesseract --psm 7 --oem 1`,
-  A–Z0–9, 5 characters, up to 12 tries), then the OTP via a callback, then export to `session.json`.
-- **Exit:** a real sign-in on Linux (Windows and macOS in Phase 10). A wrong-length or rejected captcha is retried.
-  An OTP prompt reaches the UI callback.
+- **OAuth sign-in (default).** Open a visible window at the tenant URL with a fresh profile. Keka's page runs its own
+  OIDC + PKCE flow, so the app builds no authorize URL and exchanges no code itself. The user picks Microsoft,
+  password or mobile OTP. Poll the tenant origin's localStorage over CDP until `access_token` and `refresh_token`
+  appear, then export cookies and localStorage to `session.json` under the lock (Playwright storage-state shape, so
+  1.0.24 still reads it), and close the window. Give up after 10 minutes or when the user closes the window.
+- Only the desktop window starts a sign-in. Timer runs and the phone page show "Sign in on the computer".
+- **Password fallback (only if open decision 5 says so):** headless Continue with Password with the `.env`
+  credentials, captcha OCR (screenshot → threshold 230 → 4× scale → `tesseract --psm 7 --oem 1`, A–Z0–9,
+  5 characters, up to 12 tries); an OTP prompt gives exit 2.
+- **Exit:** a real OAuth sign-in on Linux with Microsoft and with password (Windows and macOS in Phase 10). The
+  exported `session.json` refreshes (Phase 4), and 1.0.24 loads the attendance page with it.
 
 ### Phase 6 — Punch engine
 
@@ -336,7 +357,7 @@ while the rest is built.
 - `--check`:
   - missing clock-out reminder (3 days back, once a day);
   - token and refresh health: refresh ahead of expiry;
-  - device-pass warning with a sign-in prompt dialog.
+  - sign-in health: refresh ahead of expiry; when it can't, a "Sign in to Keka" notification.
 - Schedule writers:
   - systemd user units (`Persistent=true`, `enable-linger`) with a cron fallback;
   - launchd plists;
@@ -360,7 +381,7 @@ while the rest is built.
 
 - **Screens:**
   - license gate;
-  - onboarding (account, sign-in with OTP, schedule);
+  - onboarding (tenant URL, "Sign in with Keka" button that opens the OAuth window, schedule);
   - main view: status hero, worked-time timer, Clock in/out/Refresh, next punch, device-pass days, week strip, stats,
     activity, update/off-day/failure banners;
   - settings: account, phone QR, schedule, time off, pause, CSV export, updates;
@@ -432,25 +453,26 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | `serde`, `serde_json` | 1.0.230, 1.0.157 | domain, infra | types, files, wire DTOs |
 | `thiserror` / `anyhow` | 2.0.21 / 1.0.105 | domain, app, infra / bin | typed errors / top-level context |
 | `chromiumoxide` or `headless_chrome` | 0.9.1 / 1.0.22 | infra | CDP sign-in (Phase 0 picks) |
-| `image` | 0.25.10 | infra | captcha preprocessing |
+| `image` | 0.25.10 | infra | captcha preprocessing, only if the password fallback is built |
 | `ed25519-dalek`, `sha2`, `base64` | 3.0.0, 0.11.3, 0.23.1 | domain | license verify, machine id hash |
 | `windows-registry` | 0.101.0 | infra (Windows) | `MachineGuid` |
-| `fd-lock`, `dirs` | 4.0.4, 7.0.0 | infra | `session.lock`, data folders |
+| `tempfile` | 3.27.0 | infra | atomic writes (also tests). No `fd-lock` / `dirs`: std's `File::try_lock` does the lock, and `dirs` ignores an `%APPDATA%` override |
 | `chrono`, `url` | 0.4.46, 2.5.9 | domain, app, infra | local time; tenant URLs |
 | `tracing`, `tracing-subscriber`, `file-rotate` | 0.1.44, 0.3.23, 0.9.0 | app, infra, bin | logs, 1 MB × 3 rotation |
 | `notify-rust` | 4.19.0 | infra | notifications from timer runs |
 | `clap`, `axum`, `futures`, `tokio-stream` | 4.6.10, 0.8.9, 0.3.34, 0.1.19 | bin | CLI, phone server, SSE |
 | `rand`, `subtle`, `qrcode` | 0.10.5, 2.6.1, 0.15.0 | bin | remote token, constant-time check, QR |
 | `rune` | git `bf4d064` | bin | window, tray, single instance, headless UI tests |
-| dev: `wiremock`, `tempfile`, `assert_cmd` | 0.6.5, 3.27.0, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |
+| dev: `wiremock`, `assert_cmd` | 0.6.5, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |
 
-Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is called as a system binary.
+Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer needed unless the password fallback is built.
 
 ## Risks
 
 | Risk                                                         | Mitigation                                                                                                                                                  |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Keka changes the private API                                 | Typed "unexpected shape" error, which falls back to a browser sign-in-and-read for state. The shadow log flags drift. A doctor check runs against `summary` |
+| Refresh token dies while nobody is at the machine (vacation, revoked) | Every punch refreshes, so it is never idle longer than a weekend. When it does die: notification, exit 2, one sign-in from the window. The shadow run measures the real lifetime; decision 5 adds the password fallback if needed |
 | Refresh token rotation conflicts with 1.0.x or two processes | One writer under `session.lock`. The shadow mode never refreshes                                                                                            |
 | Rune is pre-release and pinned                               | One SHA, bumped deliberately with `rune check`. only `auto-keka` depends on it, so the punch path is unaffected by UI breakage                            |
 | `machine_id` drift breaks sold keys                          | Per-OS fixture tests in CI. Cutover requires a real machine-locked key to verify                                                                            |

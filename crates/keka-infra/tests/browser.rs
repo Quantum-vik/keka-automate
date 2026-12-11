@@ -6,15 +6,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 
-use chromiumoxide::Browser;
+use chromiumoxide::Connection;
+use chromiumoxide::cdp::browser_protocol::browser::{CloseParams, GetVersionParams};
+use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams, TargetId};
 use chromiumoxide::detection::{DetectionOptions, default_executable};
+use chromiumoxide::types::{CdpJsonEventMessage, Command, Message};
 use futures::StreamExt as _;
 use keka_infra::browser::SignInError;
 use keka_infra::browser::chrome_for_testing::{
     self, CHROME_VERSION, Platform, chrome_executable_path, install_chrome_zip,
 };
 use keka_infra::browser::signin::{BrowserWindow, sign_in_with_keka};
-use keka_infra::keka::install_ring_tls_provider;
 use keka_infra::store::session_file::StorageState;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -260,25 +262,35 @@ async fn sign_in_saves_the_tokens_and_cookies_the_page_stored() {
     }
 }
 
-async fn ask_devtools(port: &str, path: &str) -> Option<String> {
-    install_ring_tls_provider();
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(10))
-        .build()
-        .unwrap();
-    let response = client
-        .get(format!("http://127.0.0.1:{port}{path}"))
-        .send()
-        .await
-        .ok()?;
-    response.text().await.ok()
+// One command on its own CDP connection, as the app talks to Chrome; a test-wide client would
+// attach to the sign-in's tab beside the app.
+async fn ask_chrome<T: Command>(browser_url: &str, command: T) -> Option<T::Response> {
+    let ask = async {
+        let mut connection = Connection::<CdpJsonEventMessage>::connect(browser_url)
+            .await
+            .ok()?;
+        let call_id = connection
+            .submit_command(
+                command.identifier(),
+                None,
+                serde_json::to_value(&command).ok()?,
+            )
+            .ok()?;
+        while let Some(message) = connection.next().await {
+            if let Ok(Message::Response(response)) = message
+                && response.id == call_id
+            {
+                return serde_json::from_value(response.result?).ok();
+            }
+        }
+        None
+    };
+    timeout(Duration::from_secs(10), ask).await.ok().flatten()
 }
 
 struct SignInChrome {
-    devtools_port: String,
-    browser_path: String,
-    tab_id: String,
+    browser_url: String,
+    tab_id: TargetId,
     profile_dir: PathBuf,
 }
 
@@ -303,26 +315,28 @@ async fn find_sign_in_chrome(tenant_url: &str) -> SignInChrome {
                 last_scan.push(format!("{}: unreadable port file", profile_dir.display()));
                 continue;
             };
-            let Some(tabs) = ask_devtools(port, "/json/list").await else {
+            let browser_url = format!("ws://127.0.0.1:{port}{}", browser_path.trim());
+            let Some(targets) = ask_chrome(&browser_url, GetTargetsParams::default()).await else {
                 last_scan.push(format!(
-                    "{}: port {port} gave no answer",
+                    "{}: {browser_url} gave no answer",
                     profile_dir.display()
                 ));
                 continue;
             };
-            let tabs: Vec<serde_json::Value> = serde_json::from_str(&tabs).unwrap_or_default();
-            let tab_urls: Vec<&str> = tabs.iter().filter_map(|tab| tab["url"].as_str()).collect();
+            let tabs: Vec<_> = targets
+                .target_infos
+                .into_iter()
+                .filter(|target| target.r#type == "page")
+                .collect();
+            let tab_urls: Vec<&str> = tabs.iter().map(|tab| tab.url.as_str()).collect();
             last_scan.push(format!(
-                "{}: port {port}, tabs {tab_urls:?}",
+                "{}: {browser_url}, tabs {tab_urls:?}",
                 profile_dir.display()
             ));
-            if let Some(tab) = tabs.iter().find(|tab| {
-                tab["type"] == "page" && tab["url"].as_str().unwrap().starts_with(tenant_url)
-            }) {
+            if let Some(tab) = tabs.into_iter().find(|tab| tab.url.starts_with(tenant_url)) {
                 return SignInChrome {
-                    devtools_port: port.to_owned(),
-                    browser_path: browser_path.trim().to_owned(),
-                    tab_id: tab["id"].as_str().unwrap().to_owned(),
+                    browser_url,
+                    tab_id: tab.target_id,
                     profile_dir,
                 };
             }
@@ -340,7 +354,7 @@ async fn find_sign_in_chrome(tenant_url: &str) -> SignInChrome {
 async fn assert_chrome_gone(sign_in_chrome: &SignInChrome) {
     assert!(!sign_in_chrome.profile_dir.exists());
     assert!(
-        ask_devtools(&sign_in_chrome.devtools_port, "/json/version")
+        ask_chrome(&sign_in_chrome.browser_url, GetVersionParams::default())
             .await
             .is_none()
     );
@@ -375,22 +389,15 @@ async fn closing_the_sign_in_window_cancels_soon_without_writing_a_session() {
         };
         let close = async {
             let sign_in_chrome = find_sign_in_chrome(&tenant_url).await;
-            let port = &sign_in_chrome.devtools_port;
+            let browser_url = &sign_in_chrome.browser_url;
             match user_close {
                 UserClose::Tab => {
-                    let tab_id = &sign_in_chrome.tab_id;
-                    ask_devtools(port, &format!("/json/close/{tab_id}"))
-                        .await
-                        .unwrap();
+                    let close_tab = CloseTargetParams::new(sign_in_chrome.tab_id.clone());
+                    ask_chrome(browser_url, close_tab).await.unwrap();
                 }
+                // Chrome may quit before it answers.
                 UserClose::Chrome => {
-                    let browser_path = &sign_in_chrome.browser_path;
-                    let (mut browser, mut handler) =
-                        Browser::connect(format!("ws://127.0.0.1:{port}{browser_path}"))
-                            .await
-                            .unwrap();
-                    tokio::spawn(async move { while handler.next().await.is_some() {} });
-                    let _ = browser.close().await;
+                    let _ = ask_chrome(browser_url, CloseParams::default()).await;
                 }
             }
             (sign_in_chrome, Instant::now())

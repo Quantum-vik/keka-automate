@@ -167,7 +167,7 @@ mod tests {
             for (number, label) in (1..).zip(older_logs) {
                 write_labelled(&logs_dir.join(format!("auto-keka.log.{number}")), label, 0);
             }
-            start_logging(data_dir.path(), "run.log");
+            start_logging(data_dir.path(), Some("run.log"));
             let mut expected: Vec<_> = expected
                 .iter()
                 .map(|&(file, label)| (file.to_owned(), label.to_owned()))
@@ -185,7 +185,7 @@ mod tests {
             fs::create_dir_all(&logs_dir).unwrap();
             write_labelled(&logs_dir.join("auto-keka.log"), "log", 1_000_000);
             fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o500)).unwrap();
-            start_logging(data_dir.path(), "run.log");
+            start_logging(data_dir.path(), Some("run.log"));
             fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o700)).unwrap();
             let unrotated = [("auto-keka.log".to_owned(), "log".to_owned())];
             assert_eq!(

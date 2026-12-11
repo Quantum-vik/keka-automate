@@ -10,6 +10,7 @@ use std::sync::{Mutex, PoisonError};
 use std::{env, fs, io};
 
 use atomic::write_file_atomically;
+use chrono::NaiveTime;
 use keka_app::AppError;
 use keka_app::ports::{PunchFiles, SettingsRepo};
 use keka_domain::history::HistoryEntry;
@@ -121,7 +122,22 @@ impl PunchFiles for DataDirFiles {
     }
 }
 
+// Both times must be in `.env`: a schedule never saved has nothing to restore.
+#[must_use]
+pub fn read_saved_work_times(data_dir: &Path) -> Option<(NaiveTime, NaiveTime)> {
+    let env_file = env_file::read_env_file(data_dir).ok()?;
+    let schedule = WorkSchedule::from_settings(
+        Some(env_file.get("KEKA_IN_TIME")?),
+        Some(env_file.get("KEKA_OUT_TIME")?),
+    );
+    schedule.in_time.zip(schedule.out_time)
+}
+
 impl SettingsRepo for DataDirFiles {
+    fn read_saved_work_times(&self) -> Option<(NaiveTime, NaiveTime)> {
+        read_saved_work_times(&self.data_dir)
+    }
+
     fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError> {
         env_file::update_env_file(
             &self.data_dir,

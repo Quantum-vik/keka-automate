@@ -22,6 +22,13 @@ const RECENT_HISTORY_ENTRIES: usize = 50;
 const MISSED_CLOCK_OUT_NOTICE: &str = "Auto-Keka missed a clock-out while this computer was off or \
                                        asleep — open Keka and fix that day's clock-out by hand";
 
+// A skip is not a failure: 1.0.24 exits 0 for both, but the window must not call it a punch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PunchRunOutcome {
+    Punched,
+    Skipped(SkipReason),
+}
+
 #[derive(Debug)]
 pub struct PunchServices<Keka, Session, Endpoint, Files, Timer, Alerter> {
     pub keka: Keka,
@@ -43,12 +50,16 @@ where
     Alerter: Notifier,
 {
     // Skips return Ok: only a punch that should have happened and didn't is an error.
-    pub async fn run_punch(&self, action: PunchAction, mode: PunchMode) -> Result<(), AppError> {
+    pub async fn run_punch(
+        &self,
+        action: PunchAction,
+        mode: PunchMode,
+    ) -> Result<PunchRunOutcome, AppError> {
         let started_at = self.clock.now();
         let gates = self.files.read_punch_gates();
         if let Some(reason) = find_local_skip(action, mode, started_at.naive_local(), &gates) {
             self.record_local_skip(action, reason);
-            return Ok(());
+            return Ok(PunchRunOutcome::Skipped(reason));
         }
         if let Err(error) = self.keka.ensure_web_clock_in_allowed() {
             self.report_failure_now(action, &error);
@@ -84,7 +95,7 @@ where
         started_at: DateTime<Local>,
         schedule: WorkSchedule,
         has_forced_refresh: &mut bool,
-    ) -> Result<(), AppError> {
+    ) -> Result<PunchRunOutcome, AppError> {
         let deadline = started_at.naive_local() + PUNCH_RETRY_GAP * PUNCH_RETRIES;
         let out_due = schedule
             .out_time
@@ -95,14 +106,14 @@ where
                 .punch_once(action, PunchMode::Scheduled, has_forced_refresh)
                 .await;
             let error = match punched {
-                Ok(()) => {
-                    if attempt > 0 {
+                Ok(outcome) => {
+                    if attempt > 0 && outcome == PunchRunOutcome::Punched {
                         self.notifier.notify(&format!(
                             "Auto clock-{action} succeeded on retry at {}",
                             self.clock.now().format("%H:%M")
                         ));
                     }
-                    return Ok(());
+                    return Ok(outcome);
                 }
                 Err(error) => error,
             };
@@ -137,14 +148,14 @@ where
             if now > deadline {
                 break (error, gave_up);
             }
-            if let Some(reason) =
+            if let Some((skip, reason)) =
                 self.find_reason_to_stop_quietly(action, now, started_at.timestamp_millis())
             {
                 self.log_history(
                     HistoryKind::Info,
                     format!("Auto clock-{action} retries stopped — {reason}"),
                 );
-                return Ok(());
+                return Ok(PunchRunOutcome::Skipped(skip));
             }
             attempt += 1;
         };
@@ -163,25 +174,33 @@ where
         Err(error)
     }
 
+    // 1.0.24's wording for the history line, beside the skip it amounts to.
     fn find_reason_to_stop_quietly(
         &self,
         action: PunchAction,
         now: NaiveDateTime,
         started_at_ms: i64,
-    ) -> Option<String> {
+    ) -> Option<(SkipReason, String)> {
         let gates = self.files.read_punch_gates();
         if gates.is_paused {
-            return Some("automation paused".to_owned());
+            return Some((SkipReason::Paused, "automation paused".to_owned()));
         }
-        if gates.find_time_off_on(now.date()).is_some() {
-            return Some("time off today".to_owned());
+        if let Some(time_off) = gates.find_time_off_on(now.date()) {
+            return Some((
+                SkipReason::TimeOff(time_off.kind),
+                "time off today".to_owned(),
+            ));
         }
         let punch_kind = HistoryKind::from(action);
+        let by_hand = match action {
+            PunchAction::In => SkipReason::AlreadyClockedIn,
+            PunchAction::Out => SkipReason::NotClockedIn,
+        };
         self.files
             .read_history(RECENT_HISTORY_ENTRIES)
             .iter()
             .any(|entry| entry.kind == punch_kind && entry.timestamp_ms >= started_at_ms)
-            .then(|| format!("clocked {action} by hand"))
+            .then(|| (by_hand, format!("clocked {action} by hand")))
     }
 
     async fn punch_once(
@@ -189,7 +208,7 @@ where
         action: PunchAction,
         mode: PunchMode,
         has_forced_refresh: &mut bool,
-    ) -> Result<(), AppError> {
+    ) -> Result<PunchRunOutcome, AppError> {
         if mode == PunchMode::Scheduled && !self.keka.wait_for_network().await {
             return Err(AppError::NoNetwork);
         }
@@ -213,12 +232,12 @@ where
                 result => break result?,
             }
         };
-        if find_keka_skip(action, keka_state).is_some() {
+        if let Some(skip) = find_keka_skip(action, keka_state) {
             self.log_history(
                 HistoryKind::Info,
                 format!("Already clocked {action} — no double-punch"),
             );
-            return Ok(());
+            return Ok(PunchRunOutcome::Skipped(skip));
         }
         let sent = loop {
             let punched_at = self.clock.now().naive_local();
@@ -235,14 +254,14 @@ where
         if let Err(error) = &sent
             && !matches!(error, AppError::Unavailable(_))
         {
-            return sent;
+            return sent.map(|()| PunchRunOutcome::Punched);
         }
         if !self.wait_for_keka_to_show(action).await {
             return Err(sent.err().unwrap_or(AppError::PunchUnconfirmed));
         }
         self.log_history(HistoryKind::from(action), format!("Clocked {action}"));
         drop(lock);
-        Ok(())
+        Ok(PunchRunOutcome::Punched)
     }
 
     // Keka may reject a token before its expiry: one forced refresh per run, then a sign-in.
@@ -333,8 +352,13 @@ mod tests {
     use keka_domain::session::{AccessToken, RefreshToken, TokenSet};
     use keka_domain::time_off::{TimeOff, TimeOffKind};
 
+    use super::PunchRunOutcome::{Punched, Skipped};
     use super::*;
     use crate::test_fakes::FakeNotifier;
+
+    fn at_time(text: &str) -> chrono::NaiveTime {
+        text.parse().unwrap()
+    }
 
     // The overrun is added to the next sleep only, as when a laptop suspends mid-sleep.
     #[derive(Debug, Clone)]
@@ -630,7 +654,7 @@ mod tests {
             self.files.history.lock().unwrap().clone()
         }
 
-        async fn punch(&self, action: PunchAction) -> Result<(), AppError> {
+        async fn punch(&self, action: PunchAction) -> Result<PunchRunOutcome, AppError> {
             self.run_punch(action, PunchMode::Scheduled).await
         }
     }
@@ -656,7 +680,7 @@ mod tests {
         paused.files.gates.is_paused = true;
         assert_eq!(
             paused.run_punch(PunchAction::In, PunchMode::Manual).await,
-            Ok(())
+            Ok(Skipped(SkipReason::Paused))
         );
         assert_eq!(
             paused.history_messages(),
@@ -665,14 +689,20 @@ mod tests {
 
         let mut on_leave = monday_at("18:00");
         on_leave.files.gates.time_off = leave_today();
-        assert_eq!(on_leave.punch(PunchAction::Out).await, Ok(()));
+        assert_eq!(
+            on_leave.punch(PunchAction::Out).await,
+            Ok(Skipped(SkipReason::TimeOff(TimeOffKind::Leave)))
+        );
         assert_eq!(
             on_leave.history_messages(),
             ["Auto clock-out skipped — leave day"]
         );
 
         let after_the_workday = monday_at("19:30");
-        assert_eq!(after_the_workday.punch(PunchAction::In).await, Ok(()));
+        assert_eq!(
+            after_the_workday.punch(PunchAction::In).await,
+            Ok(Skipped(SkipReason::WorkdayEnded(at_time("18:00"))))
+        );
         assert_eq!(
             after_the_workday.history_messages(),
             ["Missed auto clock-in not caught up — the workday already ended at 18:00"]
@@ -684,13 +714,19 @@ mod tests {
         );
 
         let next_morning = monday_at("08:50");
-        assert_eq!(next_morning.punch(PunchAction::Out).await, Ok(()));
+        assert_eq!(
+            next_morning.punch(PunchAction::Out).await,
+            Ok(Skipped(SkipReason::BeforeOutTime(at_time("18:00"))))
+        );
         assert!(next_morning.history_messages()[0].ends_with("check that day in Keka"));
         assert!(next_morning.notifications()[0].contains("missed a clock-out"));
 
         let saturday_evening = monday_at("19:00");
         saturday_evening.clock.advance(Duration::from_hours(5 * 24));
-        assert_eq!(saturday_evening.punch(PunchAction::Out).await, Ok(()));
+        assert_eq!(
+            saturday_evening.punch(PunchAction::Out).await,
+            Ok(Skipped(SkipReason::Weekend))
+        );
         assert_eq!(
             saturday_evening.history_messages(),
             ["Missed auto clock-out not caught up — it's the weekend"]
@@ -700,7 +736,7 @@ mod tests {
         let manual = monday_at("19:30");
         assert_eq!(
             manual.run_punch(PunchAction::In, PunchMode::Manual).await,
-            Ok(())
+            Ok(Punched)
         );
         assert_eq!(
             manual.history_messages(),
@@ -712,7 +748,7 @@ mod tests {
     #[tokio::test]
     async fn a_punch_posts_once_and_records_it_when_summary_shows_it() {
         let services = monday_at("09:00");
-        assert_eq!(services.punch(PunchAction::In).await, Ok(()));
+        assert_eq!(services.punch(PunchAction::In).await, Ok(Punched));
         let posts = services.keka.posts.lock().unwrap().clone();
         assert_eq!(
             posts,
@@ -739,24 +775,27 @@ mod tests {
                 "09:00",
                 PunchAction::In,
                 TodayState::ClockedIn,
+                SkipReason::AlreadyClockedIn,
                 "Already clocked in — no double-punch",
             ),
             (
                 "18:00",
                 PunchAction::Out,
                 TodayState::ClockedOut,
+                SkipReason::NotClockedIn,
                 "Already clocked out — no double-punch",
             ),
             (
                 "18:00",
                 PunchAction::Out,
                 TodayState::NotStarted,
+                SkipReason::NotClockedIn,
                 "Already clocked out — no double-punch",
             ),
         ];
-        for (time, action, state, expected) in cases {
+        for (time, action, state, skip, expected) in cases {
             let services = monday_at(time).with_keka_state(state);
-            assert_eq!(services.punch(action).await, Ok(()));
+            assert_eq!(services.punch(action).await, Ok(Skipped(skip)));
             assert!(services.keka.posts.lock().unwrap().is_empty());
             assert_eq!(services.history_messages(), [expected]);
             assert_eq!(services.history()[0].kind, HistoryKind::Info);
@@ -788,7 +827,11 @@ mod tests {
                 .with_keka_state(TodayState::ClockedIn)
                 .with_network_by_attempt(is_network_up);
             services.with_post_replies(Vec::from_iter(first_reply).as_slice());
-            assert_eq!(services.punch(PunchAction::Out).await, Ok(()), "{name}");
+            assert_eq!(
+                services.punch(PunchAction::Out).await,
+                Ok(Punched),
+                "{name}"
+            );
             let last_attempt = ["18:00", "18:15", "18:30"][attempts - 1];
             let failures = count_failures(&services.history_messages());
             let notifications = services.notifications();
@@ -879,7 +922,7 @@ mod tests {
                 assert_eq!(result, Err(AppError::NoNetwork), "{name}");
                 continue;
             };
-            assert_eq!(result, Ok(()), "{name}");
+            assert!(matches!(result, Ok(Skipped(_))), "{name}: {result:?}");
             assert_eq!(services.attempts_started_at().len(), 1, "{name}");
             assert_eq!(
                 services.notifications().len(),
@@ -898,7 +941,7 @@ mod tests {
         use PostReply::{IsLost, TimesOutAfterLanding, TimesOutUnlanded};
         let unavailable = AppError::Unavailable("timed out".to_owned());
         let cases = [
-            (TimesOutAfterLanding, Ok(()), "09:00:00"),
+            (TimesOutAfterLanding, Ok(Punched), "09:00:00"),
             (TimesOutUnlanded, Err(unavailable), "09:00:30"),
             (IsLost, Err(AppError::PunchUnconfirmed), "09:00:30"),
         ];
@@ -949,7 +992,10 @@ mod tests {
             services.run_punch(PunchAction::In, PunchMode::Manual),
             services.run_punch(PunchAction::In, PunchMode::Manual),
         );
-        assert_eq!((first, second), (Ok(()), Ok(())));
+        assert_eq!(
+            (first, second),
+            (Ok(Punched), Ok(Skipped(SkipReason::AlreadyClockedIn)))
+        );
         assert_eq!(services.keka.posts.lock().unwrap().len(), 1);
         assert_eq!(
             services.history_messages(),
@@ -991,13 +1037,13 @@ mod tests {
             (
                 "state read rejected",
                 |services| reject_state_reads(services, 1),
-                Ok(()),
+                Ok(Punched),
                 1,
             ),
             (
                 "post rejected",
                 |services| services.with_post_replies(&[PostReply::Unauthorized]),
-                Ok(()),
+                Ok(Punched),
                 1,
             ),
             (
@@ -1007,7 +1053,7 @@ mod tests {
                         Some(token_set("other-process-token"));
                     reject_state_reads(services, 1);
                 },
-                Ok(()),
+                Ok(Punched),
                 0,
             ),
             (

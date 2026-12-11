@@ -84,4 +84,6 @@ pub trait Scheduler {
 
 pub trait SettingsRepo {
     fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError>;
+    // `None` until a schedule was saved.
+    fn read_saved_work_times(&self) -> Option<(NaiveTime, NaiveTime)>;
 }

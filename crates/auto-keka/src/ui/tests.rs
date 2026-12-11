@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDateTime;
 use keka_app::AppError;
+use keka_app::punch::PunchRunOutcome;
 use keka_domain::attendance::TodayState;
-use keka_domain::punch::PunchAction;
+use keka_domain::punch::{PunchAction, SkipReason};
 use keka_domain::time_off::{TimeOff, TimeOffKind};
 use keka_infra::browser::SignInError;
 use keka_infra::os::scheduler::{CommandOutput, CommandRunner, OsScheduler, UserSession};
@@ -187,6 +188,15 @@ fn a_running_command_holds_its_button_until_its_own_answer() {
         runtime.frame(0.0);
     };
 
+    let skipped = Outcome::Notice("Clock-out skipped — not clocked in".to_owned());
+    answer(&mut runtime, Command::Punch(PunchAction::Out), skipped);
+    assert_eq!(
+        commands.try_recv().ok(),
+        Some(Command::Refresh),
+        "Keka says where the day is"
+    );
+    assert_eq!(runtime.state.keka_today, None);
+
     runtime.click("onboarding-continue");
     answer(&mut runtime, commands.try_recv().unwrap(), Outcome::Done);
     assert_eq!(runtime.state.onboarding_step, OnboardingStep::SignIn);
@@ -336,9 +346,12 @@ impl Keka for FakeKeka {
     fn punch(
         &self,
         _data_dir: &Path,
-        _action: PunchAction,
-    ) -> impl Future<Output = anyhow::Result<()>> {
-        ready(Err(AppError::ClockInRequestUnconfirmed.into()))
+        action: PunchAction,
+    ) -> impl Future<Output = anyhow::Result<PunchRunOutcome>> {
+        ready(match action {
+            PunchAction::In => Err(AppError::ClockInRequestUnconfirmed.into()),
+            PunchAction::Out => Ok(PunchRunOutcome::Skipped(SkipReason::NotClockedIn)),
+        })
     }
 }
 
@@ -456,7 +469,6 @@ fn name_outcome(outcome: &Outcome) -> &'static str {
         Outcome::Notice(_) => "notice",
         Outcome::Failed(_) => "failed",
         Outcome::ReadToday(_) => "read today",
-        Outcome::Punched(_) => "punched",
         Outcome::ScheduleSaved { .. } => "schedule saved",
         Outcome::NeedsSignIn => "needs sign-in",
         Outcome::SignedIn => "signed in",
@@ -485,6 +497,11 @@ fn commands_validate_then_change_only_their_data_folder() {
             "needs sign-in",
         ),
         ("punch", Command::Punch(PunchAction::In), "failed"),
+        (
+            "a skipped punch says why",
+            Command::Punch(PunchAction::Out),
+            "notice",
+        ),
         ("bad schedule", schedule("25:00"), "failed"),
         (
             "schedule without linger",
@@ -518,10 +535,13 @@ fn commands_validate_then_change_only_their_data_folder() {
     assert_eq!(fake_runner(&services).count_installs(), 1);
     if cfg!(target_os = "linux") {
         let linger_hint = "run this once:\n    loginctl enable-linger tester";
+        let schedule_saved = &outcomes[rows
+            .iter()
+            .position(|row| row.0 == "schedule without linger")
+            .unwrap()];
         assert!(
-            matches!(&outcomes[7], Outcome::ScheduleSaved { warning: Some(warning) } if warning.ends_with(linger_hint)),
-            "{:?}",
-            outcomes[7]
+            matches!(schedule_saved, Outcome::ScheduleSaved { warning: Some(warning) } if warning.ends_with(linger_hint)),
+            "{schedule_saved:?}"
         );
     }
 

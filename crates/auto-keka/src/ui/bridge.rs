@@ -4,10 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use chrono::{Local, NaiveDateTime};
+use chrono::{Local, NaiveDateTime, NaiveTime};
 use keka_app::AppError;
 use keka_app::ports::Scheduler as _;
 use keka_app::ports::{InstalledSchedule, SettingsRepo};
+use keka_app::punch::PunchRunOutcome;
 use keka_app::schedule::apply_schedule;
 use keka_domain::attendance::TodayState;
 use keka_domain::history::{HistoryEntry, HistoryKind};
@@ -56,7 +57,7 @@ pub trait Keka: Send + Sync + 'static {
         &self,
         data_dir: &Path,
         action: PunchAction,
-    ) -> impl Future<Output = anyhow::Result<()>> + Send;
+    ) -> impl Future<Output = anyhow::Result<PunchRunOutcome>> + Send;
 }
 
 #[derive(Debug)]
@@ -74,6 +75,10 @@ pub struct Services<K, R> {
 struct OnboardedSettings<'a>(&'a Path);
 
 impl SettingsRepo for OnboardedSettings<'_> {
+    fn read_saved_work_times(&self) -> Option<(NaiveTime, NaiveTime)> {
+        store::read_saved_work_times(self.0)
+    }
+
     fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError> {
         update_env_file(
             self.0,
@@ -166,7 +171,10 @@ impl<K: Keka, R: CommandRunner + Send + Sync + 'static> Services<K, R> {
                 report_saved(result, "Automation resumed")
             }
             Command::Punch(action) => match self.keka.punch(&self.data_dir, action).await {
-                Ok(()) => Outcome::Punched(action),
+                Ok(PunchRunOutcome::Punched) => Outcome::Notice(format!("Clocked {action}")),
+                Ok(PunchRunOutcome::Skipped(reason)) => {
+                    Outcome::Notice(format!("Clock-{action} skipped — {reason}"))
+                }
                 Err(error) => Outcome::Failed(format!("Clock-{action} failed: {error:#}")),
             },
             Command::ExportCsv => self.export_csv(now),

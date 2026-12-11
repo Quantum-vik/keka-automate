@@ -9,7 +9,7 @@ use chrono::NaiveDateTime;
 use keka_app::AppError;
 use keka_app::auth::{RefreshPolicy, obtain_access_token};
 use keka_app::ports::KekaApi as _;
-use keka_app::punch::PunchServices;
+use keka_app::punch::{PunchRunOutcome, PunchServices};
 use keka_app::watchdog::WatchdogServices;
 use keka_domain::attendance::{TodayState, find_day};
 use keka_domain::punch::{PunchAction, PunchMode, WorkSchedule};
@@ -122,10 +122,9 @@ pub fn connect_window_services(
 pub struct LiveKeka;
 
 impl Keka for LiveKeka {
-    async fn punch(&self, data_dir: &Path, action: PunchAction) -> anyhow::Result<()> {
+    async fn punch(&self, data_dir: &Path, action: PunchAction) -> anyhow::Result<PunchRunOutcome> {
         let services = connect_punch_services(data_dir.to_owned())?;
-        services.run_punch(action, PunchMode::Manual).await?;
-        Ok(())
+        Ok(services.run_punch(action, PunchMode::Manual).await?)
     }
 
     async fn install_browser(&self, browsers_dir: &Path) -> Result<(), SignInError> {

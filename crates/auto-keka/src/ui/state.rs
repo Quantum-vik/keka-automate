@@ -233,14 +233,6 @@ impl UiState {
                     self.show_notice(notice, false, tx);
                 }
             }
-            Outcome::Punched(action) => {
-                let (today, told) = match action {
-                    PunchAction::In => (TodayState::ClockedIn, "Clocked in"),
-                    PunchAction::Out => (TodayState::ClockedOut, "Clocked out"),
-                };
-                self.keka_today = Some(today);
-                self.show_notice(told.to_owned(), false, tx);
-            }
             Outcome::Failed(text) => self.show_notice(text, true, tx),
             Outcome::ReadToday(today) => {
                 self.keka_today = Some(today);
@@ -257,6 +249,10 @@ impl UiState {
                     self.send(Command::Refresh);
                 }
             }
+        }
+        // 1.0.24 re-read the state after every punch: Keka, not the punch, says where the day is.
+        if matches!(command, Command::Punch(_)) && !self.is_quitting {
+            self.send(Command::Refresh);
         }
         if self.is_quitting && !self.has_unfinished_work() {
             tx.quit();

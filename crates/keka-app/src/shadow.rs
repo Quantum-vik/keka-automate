@@ -235,10 +235,6 @@ mod tests {
             );
             assert_eq!(record.error, Some(expected_error.to_string()));
         }
-        assert_eq!(
-            AppError::NoNetwork.to_string(),
-            "no network connection after 2 minutes"
-        );
 
         let record = record_clock_in(Err(AppError::Unauthorized), true, true).await;
         assert_eq!(

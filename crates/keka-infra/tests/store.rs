@@ -219,20 +219,14 @@ fn session_round_trips_with_unknown_fields_and_hides_secrets_in_debug() {
 }
 
 #[test]
-fn session_lock_excludes_a_second_holder_until_released() {
-    let data_dir = TempDir::new().unwrap();
-    let held_lock = SessionLock::acquire(data_dir.path(), Duration::ZERO).unwrap();
-    assert!(SessionLock::acquire(data_dir.path(), Duration::ZERO).is_none());
-    drop(held_lock);
-    assert!(SessionLock::acquire(data_dir.path(), Duration::ZERO).is_some());
-}
-
-#[test]
-fn session_lock_creates_a_missing_data_dir() {
+fn session_lock_creates_a_missing_data_dir_and_excludes_a_second_holder_until_released() {
     let parent_dir = TempDir::new().unwrap();
-    let fresh_data_dir = parent_dir.path().join("Auto-Keka");
-    assert!(SessionLock::acquire(&fresh_data_dir, Duration::ZERO).is_some());
-    assert!(fresh_data_dir.join("session.lock").exists());
+    let data_dir = parent_dir.path().join("Auto-Keka");
+    let held_lock = SessionLock::acquire(&data_dir, Duration::ZERO).unwrap();
+    assert!(data_dir.join("session.lock").exists());
+    assert!(SessionLock::acquire(&data_dir, Duration::ZERO).is_none());
+    drop(held_lock);
+    assert!(SessionLock::acquire(&data_dir, Duration::ZERO).is_some());
 }
 
 #[test]

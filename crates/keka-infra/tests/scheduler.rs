@@ -167,12 +167,13 @@ fn writer_cases() -> Vec<Case> {
             ..windows_case("Windows Run key, through reg")
         },
     ];
-    #[cfg(unix)]
-    cases.extend(unix_writer_cases());
+    // Their paths are Unix paths; built on every OS so Windows still type-checks them.
+    if cfg!(unix) {
+        cases.extend(unix_writer_cases());
+    }
     cases
 }
 
-#[cfg(unix)]
 fn unix_writer_cases() -> [Case; 9] {
     let cron_case = |name| Case {
         is_systemd_running: false,

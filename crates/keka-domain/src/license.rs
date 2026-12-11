@@ -87,16 +87,20 @@ mod tests {
 
     const MANIFEST: &str = include_str!("../../../fixtures/license/manifest.json");
 
-    fn read_manifest() -> Value {
-        serde_json::from_str(MANIFEST).unwrap()
-    }
-
     fn decode_hex(hex: &str) -> [u8; 32] {
         let bytes: Vec<u8> = (0..hex.len())
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
             .collect();
         bytes.try_into().unwrap()
+    }
+
+    fn read_manifest() -> (Value, [u8; 32], MachineId) {
+        let manifest: Value = serde_json::from_str(MANIFEST).unwrap();
+        let public_key = decode_hex(manifest["public_key_hex"].as_str().unwrap());
+        let raw_host_id = manifest["machine_id_derivation"]["raw"].as_str().unwrap();
+        let host_id = MachineId::from_raw_os_id(raw_host_id).unwrap();
+        (manifest, public_key, host_id)
     }
 
     fn find_vector<'manifest>(manifest: &'manifest Value, name: &str) -> &'manifest Value {
@@ -109,12 +113,17 @@ mod tests {
 
     #[test]
     fn every_license_vector_gets_python_verdict_and_claims() {
-        let manifest = read_manifest();
-        let public_key = decode_hex(manifest["public_key_hex"].as_str().unwrap());
-        let derivation = &manifest["machine_id_derivation"];
-        let host_id = MachineId::from_raw_os_id(derivation["raw"].as_str().unwrap()).unwrap();
-        assert_eq!(host_id.as_str(), derivation["machine_id"]);
+        let (manifest, public_key, host_id) = read_manifest();
+        assert_eq!(
+            host_id.as_str(),
+            manifest["machine_id_derivation"]["machine_id"]
+        );
         assert_eq!(host_id.as_str(), manifest["machine_id"]);
+        assert_eq!(
+            decode_hex(manifest["real_public_key_hex"].as_str().unwrap()),
+            PUBLIC_KEY,
+            "the key 1.0.24 ships"
+        );
 
         for vector in manifest["vectors"].as_array().unwrap() {
             let name = vector["name"].as_str().unwrap();
@@ -146,8 +155,7 @@ mod tests {
 
     #[test]
     fn license_key_wrapped_across_lines_still_verifies() {
-        let manifest = read_manifest();
-        let public_key = decode_hex(manifest["public_key_hex"].as_str().unwrap());
+        let (manifest, public_key, _) = read_manifest();
         let key = find_vector(&manifest, "machine_unlocked")["key"]
             .as_str()
             .unwrap();
@@ -157,24 +165,12 @@ mod tests {
 
     #[test]
     fn key_expires_only_after_its_expiry_second() {
-        let manifest = read_manifest();
-        let public_key = decode_hex(manifest["public_key_hex"].as_str().unwrap());
+        let (manifest, public_key, host_id) = read_manifest();
         let vector = find_vector(&manifest, "valid_expiring");
         let key = vector["key"].as_str().unwrap();
-        let raw_host_id = manifest["machine_id_derivation"]["raw"].as_str().unwrap();
-        let host_id = MachineId::from_raw_os_id(raw_host_id);
         let expiry = UNIX_EPOCH + Duration::from_secs(vector["claims"]["x"].as_u64().unwrap());
-        let verify_at = |now| verify_license_key(key, &public_key, host_id.as_ref(), now);
+        let verify_at = |now| verify_license_key(key, &public_key, Some(&host_id), now);
         assert!(verify_at(expiry).is_some());
         assert!(verify_at(expiry + Duration::from_secs(1)).is_none());
-    }
-
-    #[test]
-    fn public_key_equals_the_one_1_0_24_ships() {
-        let manifest = read_manifest();
-        assert_eq!(
-            decode_hex(manifest["real_public_key_hex"].as_str().unwrap()),
-            PUBLIC_KEY
-        );
     }
 }

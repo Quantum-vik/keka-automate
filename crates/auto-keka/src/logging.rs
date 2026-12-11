@@ -107,4 +107,92 @@ mod tests {
         assert!(!output.contains("hidden"), "{output}");
         assert_eq!(output.matches("shown").count(), 4, "{output}");
     }
+
+    // Each file holds its label, padded with spaces to the size the row needs.
+    fn write_labelled(path: &Path, label: &str, size: usize) {
+        fs::write(
+            path,
+            label.to_owned() + &" ".repeat(size.saturating_sub(label.len())),
+        )
+        .unwrap();
+    }
+
+    fn read_labels(logs_dir: &Path) -> Vec<(String, String)> {
+        let mut labels: Vec<_> = fs::read_dir(logs_dir)
+            .unwrap()
+            .map(|entry| {
+                let path = entry.unwrap().path();
+                let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                (name, fs::read_to_string(&path).unwrap().trim().to_owned())
+            })
+            .collect();
+        labels.sort();
+        labels
+    }
+
+    #[test]
+    fn the_app_log_rotates_at_1_mb_keeping_three_old_files() {
+        // Takes the global slot first, so `start_logging` never writes into these temp dirs.
+        let _ = tracing_subscriber::registry().try_init();
+        let cases = [
+            (
+                "under 1 MB",
+                999_999,
+                &["one"][..],
+                &[("auto-keka.log", "log"), ("auto-keka.log.1", "one")][..],
+            ),
+            (
+                "at 1 MB",
+                1_000_000,
+                &[],
+                &[("auto-keka.log", ""), ("auto-keka.log.1", "log")],
+            ),
+            (
+                "full set, .3 drops off",
+                1_000_000,
+                &["one", "two", "three"],
+                &[
+                    ("auto-keka.log", ""),
+                    ("auto-keka.log.1", "log"),
+                    ("auto-keka.log.2", "one"),
+                    ("auto-keka.log.3", "two"),
+                ],
+            ),
+        ];
+        for (name, log_bytes, older_logs, expected) in cases {
+            let data_dir = tempfile::TempDir::new().unwrap();
+            let logs_dir = data_dir.path().join("logs");
+            fs::create_dir_all(&logs_dir).unwrap();
+            write_labelled(&logs_dir.join("auto-keka.log"), "log", log_bytes);
+            for (number, label) in (1..).zip(older_logs) {
+                write_labelled(&logs_dir.join(format!("auto-keka.log.{number}")), label, 0);
+            }
+            start_logging(data_dir.path(), "run.log");
+            let mut expected: Vec<_> = expected
+                .iter()
+                .map(|&(file, label)| (file.to_owned(), label.to_owned()))
+                .collect();
+            expected.push(("run.log".to_owned(), String::new()));
+            expected.sort();
+            assert_eq!(read_labels(&logs_dir), expected, "{name}");
+        }
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let data_dir = tempfile::TempDir::new().unwrap();
+            let logs_dir = data_dir.path().join("logs");
+            fs::create_dir_all(&logs_dir).unwrap();
+            write_labelled(&logs_dir.join("auto-keka.log"), "log", 1_000_000);
+            fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o500)).unwrap();
+            start_logging(data_dir.path(), "run.log");
+            fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o700)).unwrap();
+            let unrotated = [("auto-keka.log".to_owned(), "log".to_owned())];
+            assert_eq!(
+                read_labels(&logs_dir),
+                unrotated,
+                "a failed rename is skipped"
+            );
+        }
+    }
 }

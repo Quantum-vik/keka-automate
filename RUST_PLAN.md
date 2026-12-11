@@ -493,7 +493,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 1 — Scaffold and fixtures (done locally; CI on 3 OSes pending the push)
 - [ ] Phase 2 — Data layer and license (done locally; Windows/macOS lock and machine-id checks run in CI after the push)
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
-- [ ] Phase 4 — Auth (code done locally; real refresh check run 11 Dec)
+- [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
 - [ ] Phase 5 — Browser sign-in
 - [ ] Phase 6 — Punch engine
 - [ ] Phase 7 — CLI, watchdog, schedules

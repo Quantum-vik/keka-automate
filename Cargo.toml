@@ -52,6 +52,11 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

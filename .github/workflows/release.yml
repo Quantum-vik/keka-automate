@@ -1,150 +1,125 @@
 name: Release
 
-# Build LOCKED, source-hidden binaries (Nuitka) for each OS and attach them to a
-# GitHub Release when a version tag is pushed:
-#
-#     git tag v1.0.0 && git push origin v1.0.0
-#
-# Each OS gets its native download, no zips: macOS a .dmg, Windows the .exe
-# itself, Linux an AppImage (runs on any distro).
-#
-# SOURCE IS NEVER SHIPPED — releases contain compiled binaries only, so buyers
-# can't read or patch out the license check. If every build fails, no release
-# is published (nothing leaks). The compiled app is self-contained: it punches
-# via `<binary> --punch in|out`, schedules itself natively, and downloads
-# Chromium through the bundled Playwright driver on first run.
+# Auto-Keka 2.0 alphas. A `v2.N.N-alpha.N` tag builds every OS and publishes a GitHub
+# pre-release, which 1.0.x's update check skips. A manual run builds the same files as workflow
+# artifacts and publishes nothing.
 
 on:
   push:
     tags:
-      - 'v*'
-  # Dry-run the builds (and the Linux native-window check) on PRs that change
-  # the release plumbing, so it's proven before a tag. Nothing is published.
-  pull_request:
-    paths:
-      - '.github/workflows/release.yml'
-      - 'packaging/**'
+      - "v2.*"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          [ -n "$version" ] || { echo "::error::no workspace version in Cargo.toml"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # A plain v2.0.0 would be a full release and prompt every 1.0.x user to upgrade.
+      - if: github.event_name == 'push'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v2\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] \
+            || { echo "::error::$GITHUB_REF_NAME is not a v2.N.N-alpha.N tag"; exit 1; }
+          [ "$GITHUB_REF_NAME" = "v$VERSION" ] \
+            || { echo "::error::tag $GITHUB_REF_NAME but Cargo.toml says $VERSION"; exit 1; }
+
   build:
+    needs: guard
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            name: Auto-Keka-macos
-            asset: Auto-Keka-macos.dmg
-            mode: app          # PyObjC (Dock identity) requires app mode
-            macos_icon: icon.icns
-            windows_icon: ""
-          - os: windows-latest
-            name: Auto-Keka-windows
-            asset: Auto-Keka.exe
-            mode: onefile
-            macos_icon: ""
-            windows_icon: icon.ico
-          # Build on the OLDEST supported runner: Nuitka links against the build
-          # host's glibc, so ubuntu-latest (24.04, glibc 2.39) produced a binary
-          # that failed on Ubuntu 22.04 / Debian 12 with "GLIBC_2.38 not found".
-          # 22.04 (glibc 2.35) covers far more distros.
           - os: ubuntu-22.04
             name: Auto-Keka-linux
             asset: Auto-Keka-x86_64.AppImage
-            mode: onefile
-            macos_icon: ""
-            windows_icon: ""
+          - os: macos-latest
+            name: Auto-Keka-macos
+            asset: Auto-Keka-macos.dmg
+          - os: windows-latest
+            name: Auto-Keka-windows
+            asset: Auto-Keka.exe
     runs-on: ${{ matrix.os }}
-    # Signing is OPTIONAL and OS-gated (the munder-difflin pattern): these map
-    # secret PRESENCE to a boolean the signing steps guard on, so a repo with no
-    # certificates set just builds unsigned and stays green — forks included.
     env:
+      VERSION: ${{ needs.guard.outputs.version }}
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
       HAS_WINDOWS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Read app version
-        id: ver
+    defaults:
+      run:
         shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - if: runner.os == 'Linux'
         run: |
-          # Single source of truth: keka_common.APP_VERSION. Grep it (no import,
-          # so heavy deps aren't needed) and feed it to the Nuitka options below.
-          v=$(grep -E '^APP_VERSION *=' keka_common.py | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
-          [ -n "$v" ] || { echo "APP_VERSION not found in keka_common.py"; exit 1; }
-          echo "v=$v" >> "$GITHUB_OUTPUT"
-          echo "app version: $v"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+      # cargo installs the toolchain pinned in rust-toolchain.toml on first use.
+      - run: cargo build --release --locked -p auto-keka
 
-      - name: Install deps
+      - if: runner.os != 'Windows'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - if: runner.os != 'Windows'
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install pillow
+          python packaging/make_icon.py icon.png
 
-      # pywebview draws the Linux window through PyGObject; without it compiled
-      # in, the binary always fell back to the browser. <3.51 builds against
-      # girepository-1.0, which 22.04 has and newer distros still ship. The GTK
-      # stack itself is taken from the user's system (see keka_ui.py header).
-      - name: Install PyGObject (Linux)
+      # Rune draws on the CPU when the host has no Vulkan driver, so the AppImage bundles no Mesa
+      # or Vulkan loader; the host's glibc, libxkbcommon and libwayland are used.
+      - name: Package (AppImage)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y libgirepository1.0-dev libcairo2-dev pkg-config
-          pip install "PyGObject<3.51"
+          bash packaging/make_appimage.sh target/release/auto-keka icon.png "${{ matrix.asset }}"
+          objdump -T target/release/auto-keka | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
 
-      - name: Generate app icons
-        shell: bash
-        run: |
-          python packaging/make_icon.py icon.png
-          python packaging/make_icon.py icon.ico
-          if [ "${{ runner.os }}" = "macOS" ]; then
-            mkdir -p AutoKeka.iconset
-            for sz in 16 32 128 256 512; do
-              sips -z $sz $sz icon.png --out "AutoKeka.iconset/icon_${sz}x${sz}.png" >/dev/null
-              d=$((sz*2)); sips -z $d $d icon.png --out "AutoKeka.iconset/icon_${sz}x${sz}@2x.png" >/dev/null
-            done
-            iconutil -c icns AutoKeka.iconset -o icon.icns
-          fi
-
-      - name: Compile with Nuitka
-        uses: Nuitka/Nuitka-Action@main
-        with:
-          # Pinned: Nuitka 4.3.4 (what `main` gave on 2026-11-04) crashes in its gi plugin
-          # on Gdk, so the Linux build fails. 4.2.2 built v1.0.13 cleanly.
-          nuitka-version: 4.2.2
-          script-name: keka_ui.py
-          mode: ${{ matrix.mode }}
-          include-data-dir: ui=ui
-          # NOTE: no include-package-data for playwright — Nuitka's built-in
-          # playwright config already ships the driver, and adding it again
-          # fatals with a data-file/exe conflict on macOS + Linux.
-          include-module: |
-            license
-            keka_check
-          windows-console-mode: disable
-          # Real product identity baked into the binary (name/icon/metadata),
-          # so the Dock/taskbar shows "Auto-Keka" before the app even runs.
-          # Icon inputs are per-OS (empty ones are omitted by the action).
-          macos-app-name: Auto-Keka
-          macos-app-version: ${{ steps.ver.outputs.v }}
-          macos-app-icon: ${{ matrix.macos_icon }}
-          windows-icon-from-ico: ${{ matrix.windows_icon }}
-          company-name: Auto-Keka
-          product-name: Auto-Keka
-          product-version: ${{ steps.ver.outputs.v }}
-          file-description: Auto-Keka automatic Keka attendance
-
-      - name: Package — macOS (.app)
+      # 1.0.24's bundle names: schedules call Contents/MacOS/keka_ui, and notification
+      # permission belongs to the bundle id.
+      - name: Package (.app)
         if: runner.os == 'macOS'
         run: |
-          mv build/keka_ui.app build/Auto-Keka.app
+          app=build/Auto-Keka.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" AutoKeka.iconset
+          cp target/release/auto-keka "$app/Contents/MacOS/keka_ui"
+          for size in 16 32 128 256 512; do
+            sips -z $size $size icon.png --out "AutoKeka.iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            sips -z $double $double icon.png --out "AutoKeka.iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          iconutil -c icns AutoKeka.iconset -o "$app/Contents/Resources/icon.icns"
+          cat > "$app/Contents/Info.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDisplayName</key><string>Auto-Keka</string>
+            <key>CFBundleExecutable</key><string>keka_ui</string>
+            <key>CFBundleIconFile</key><string>icon.icns</string>
+            <key>CFBundleIdentifier</key><string>Auto-Keka</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleName</key><string>Auto-Keka</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint "$app/Contents/Info.plist"
 
-      - name: Sign & notarize — macOS (optional)
-        if: runner.os == 'macOS' && env.HAS_APPLE_SIGNING == 'true'
+      - name: Sign and notarize (.app)
+        if: runner.os == 'macOS'
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
@@ -152,216 +127,65 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        # The zip is only notarytool's upload format; the release ships the .dmg.
-        run: bash packaging/sign_macos.sh build/Auto-Keka.app "$RUNNER_TEMP/notarize.zip"
+        run: |
+          if [ "$HAS_APPLE_SIGNING" = true ]; then
+            bash packaging/sign_macos.sh build/Auto-Keka.app "$RUNNER_TEMP/notarize.zip"
+          else
+            codesign --force --sign - build/Auto-Keka.app
+          fi
 
-      - name: Disk image — macOS (.dmg)
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: bash packaging/smoke_test.sh build/Auto-Keka.app/Contents/MacOS/keka_ui "$VERSION"
+
+      - name: Disk image (macOS)
         if: runner.os == 'macOS'
         run: bash packaging/make_dmg.sh build/Auto-Keka.app "${{ matrix.asset }}" Auto-Keka
 
-      - name: Package — Linux (AppImage)
-        if: runner.os == 'Linux'
-        run: |
-          mkdir -p out
-          cp build/keka_ui.bin out/Auto-Keka
-          chmod +x out/Auto-Keka
-          bash packaging/make_appimage.sh out/Auto-Keka icon.png "${{ matrix.asset }}"
-
-      - name: Package — Windows (onefile exe)
+      - name: Package and sign (exe)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: |
-          Copy-Item build\keka_ui.exe Auto-Keka.exe
-          if ($env:HAS_WINDOWS_SIGNING -eq 'true') {
-            powershell -ExecutionPolicy Bypass -File packaging\sign_windows.ps1 -Exe Auto-Keka.exe
-          }
         env:
           WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-
-      # ── Build-correctness smoke test: RUN the compiled artifact before we
-      #    upload it, so a binary that compiles but is broken at runtime (missing
-      #    bundled data/module, bad entry point) fails the build instead of the
-      #    user's machine. macOS/Linux get the deep probe (--version + --serve +
-      #    /api/state + dashboard); Windows gets the --version launch check.
-      - name: Smoke test — macOS
-        if: runner.os == 'macOS'
         run: |
-          app="build/Auto-Keka.app"
-          # Use CFBundleExecutable — the app's DEFINED entry binary. A blind
-          # `find -perm +111 | head -1` grabs whatever executable comes first,
-          # which is Playwright's bundled node/ffmpeg, not our binary.
-          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
-          exe="$app/Contents/MacOS/$name"
-          [ -x "$exe" ] || { echo "app executable not found: $exe"; exit 1; }
-          bash packaging/smoke_test.sh "$exe"
+          Copy-Item target\release\auto-keka.exe Auto-Keka.exe
+          if ($env:HAS_WINDOWS_SIGNING -eq 'true') {
+            powershell -ExecutionPolicy Bypass -File packaging\sign_windows.ps1 -Exe Auto-Keka.exe
+          }
 
-      - name: Smoke test — Linux
-        if: runner.os == 'Linux'
-        run: |
-          bash packaging/smoke_test.sh out/Auto-Keka
-          # The AppImage must report ITSELF as the path schedules launch — not
-          # its mount, which is gone the moment the app exits. Runners have no
-          # FUSE, so extract-and-run; the runtime still sets $APPIMAGE.
-          img="$PWD/${{ matrix.asset }}"
-          export APPIMAGE_EXTRACT_AND_RUN=1
-          out="$("$img" --version)"; echo "smoke: $out"
-          case "$out" in "Auto-Keka "*) ;; *) echo "smoke FAIL: AppImage --version: $out"; exit 1 ;; esac
-          app="$("$img" --app-path)"; echo "smoke: --app-path -> $app"
-          [ "$app" = "$img" ] || { echo "smoke FAIL: --app-path is not the AppImage: $app"; exit 1; }
-
-      - name: Smoke test — Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $out = & .\Auto-Keka.exe --version
-          Write-Host "smoke: $out"
-          if ($out -notmatch '^Auto-Keka ') { throw "smoke FAIL: unexpected --version output: $out" }
-          # Scheduled tasks relaunch --app-path; it must be this exe, not a temp path.
-          $app = (& .\Auto-Keka.exe --app-path | Out-String).Trim()
-          Write-Host "smoke: --app-path -> $app"
-          if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw "smoke FAIL: --app-path is not a file: $app" }
-          if ((Resolve-Path -LiteralPath $app).Path -ne (Resolve-Path .\Auto-Keka.exe).Path) { throw "smoke FAIL: --app-path is not Auto-Keka.exe: $app" }
-          Write-Host "smoke: OK"
+      # Runners have no FUSE, so the AppImage runs from its extracted copy; $APPIMAGE is still set.
+      - name: Smoke test (Linux, Windows)
+        if: runner.os != 'macOS'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: bash packaging/smoke_test.sh "$PWD/${{ matrix.asset }}" "$VERSION"
 
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
           path: ${{ matrix.asset }}
 
-  # ── Linux: the compiled app opens its native window ─────────────────────────
-  # Runs the 22.04-built binary on the build distro AND a newer one: the GTK
-  # stack comes from the host, so a binary that only works where it was built
-  # (bundled GLib shadowing the system's) fails here instead of on users.
-  linux-native-window:
-    name: linux native window (${{ matrix.os }})
+  publish:
     needs: build
-    if: always() && !cancelled()
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: Auto-Keka-linux
-
-      - name: Install WebKitGTK runtime + virtual display
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y gir1.2-webkit2-4.1 xvfb
-
-      - name: Native window check
-        env:
-          # Runners restrict unprivileged user namespaces, which WebKit's web
-          # process sandbox needs; the check only cares that WebKitGTK loads.
-          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
-        run: |
-          # The binary inside the AppImage is what links the host's GTK; run it
-          # directly so the check watches one process tree.
-          chmod +x Auto-Keka-x86_64.AppImage
-          ./Auto-Keka-x86_64.AppImage --appimage-extract >/dev/null
-          xvfb-run -a bash packaging/native_window_check.sh squashfs-root/usr/bin/Auto-Keka 45
-
-  # ── Native macOS client (SwiftUI menu-bar app over the compiled core) ───────
-  # Reuses the macOS binary the matrix above already produced: that binary IS
-  # keka_ui.py compiled, so it already answers `--serve`. Nothing extra is
-  # compiled on the Python side.
-  macos-native:
-    name: macOS native client
-    needs: build
-    # Never block the release: if this fails, the cross-platform builds still
-    # ship (the release job below runs with always()).
-    if: always() && !cancelled()
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Fetch the compiled macOS core
-        uses: actions/download-artifact@v4
-        with:
-          name: Auto-Keka-macos
-          path: core
-
-      - name: Locate the core executable
-        id: core
-        run: |
-          cd core
-          hdiutil attach -nobrowse -readonly -mountpoint mnt Auto-Keka-macos.dmg
-          ditto mnt/Auto-Keka.app Auto-Keka.app
-          hdiutil detach mnt
-          # CFBundleExecutable is the app's DEFINED entry binary — the one that
-          # answers `--serve`. A blind `find -perm +111 | head -1` would grab
-          # Playwright's bundled node/ffmpeg instead and bundle THAT as the core.
-          name="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' Auto-Keka.app/Contents/Info.plist)"
-          exe="Auto-Keka.app/Contents/MacOS/$name"
-          [ -x "$exe" ] || { echo "core executable not found: $exe"; exit 1; }
-          echo "path=$PWD/$exe" >> "$GITHUB_OUTPUT"
-          echo "found core: $exe"
-
-      - name: Build the native client
-        run: ./macos/build-app.sh --release --core "${{ steps.core.outputs.path }}"
-
-      - name: Verify the bundle
-        run: |
-          app="macos/build/Auto-Keka Native.app"
-          test -x "$app/Contents/MacOS/AutoKeka"      || { echo "missing client binary"; exit 1; }
-          test -x "$app/Contents/MacOS/auto-keka-core" || { echo "core was not bundled"; exit 1; }
-          # A dev-fallback key here would mean the release build is still
-          # pointing at somebody's checkout.
-          if /usr/libexec/PlistBuddy -c "Print :AutoKekaRepo" "$app/Contents/Info.plist" >/dev/null 2>&1; then
-            echo "release bundle contains the dev repo fallback"; exit 1
-          fi
-          echo "bundle verified"
-
-      - name: Package
-        run: |
-          bash packaging/make_dmg.sh "macos/build/Auto-Keka Native.app" Auto-Keka-macos-native.dmg "Auto-Keka Native"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Auto-Keka-macos-native
-          path: Auto-Keka-macos-native.dmg
-
-  release:
-    needs: [build, macos-native]
-    # Publish whatever compiled successfully; if nothing did, fail with no
-    # release (never fall back to shipping source). Tags only — PR runs are
-    # dry runs.
-    if: always() && !cancelled() && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-      - name: Publish release
+          merge-multiple: true
+      - working-directory: artifacts
+        run: sha256sum Auto-Keka* | tee SHA256SUMS.txt
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: SHA256SUMS
+          path: artifacts/SHA256SUMS.txt
+      - if: github.event_name == 'push'
+        working-directory: artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          shopt -s nullglob
-          files=(artifacts/*/*)
-          [ ${#files[@]} -gt 0 ] || { echo "no binaries built — refusing to release"; exit 1; }
-
-          # SHA256SUMS so downloaders can verify integrity (munder-difflin ships
-          # per-OS sums; one combined file is enough here). sha256sum on Linux.
-          sums="SHA256SUMS.txt"
-          : > "$sums"
-          for f in "${files[@]}"; do
-            ( cd "$(dirname "$f")" && sha256sum "$(basename "$f")" ) >> "$sums"
-          done
-          echo "checksums:"; cat "$sums"
-
-          # A hyphen in the tag (v1.2.0-rc.1, -beta) marks a PRE-release, so
-          # in-app "latest" checks won't auto-offer an untested build.
-          prerelease=""
-          case "${GITHUB_REF_NAME}" in *-*) prerelease="--prerelease" ;; esac
-
-          gh release create "${GITHUB_REF_NAME}" "${files[@]}" "$sums" $prerelease \
-            --repo "${GITHUB_REPOSITORY}" \
-            --title "Auto-Keka ${GITHUB_REF_NAME}" \
-            --notes-file .github/release-notes.md || \
-          gh release upload "${GITHUB_REF_NAME}" "${files[@]}" "$sums" --repo "${GITHUB_REPOSITORY}"
+          gh release create "$GITHUB_REF_NAME" Auto-Keka* SHA256SUMS.txt --prerelease \
+            --repo "$GITHUB_REPOSITORY" --title "Auto-Keka $GITHUB_REF_NAME" \
+            --notes "Auto-Keka 2.0 alpha, for testing. 1.0.x does not offer it as an update."

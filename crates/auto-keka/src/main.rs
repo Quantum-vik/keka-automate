@@ -1,4 +1,7 @@
 //! Auto-Keka 2.0. Parses the command line before any UI starts, so timer runs never need a display.
+// No console window for scheduled runs or the window; like 1.0.24's build, CLI output still
+// reaches a pipe or file.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod cli;
 mod logging;

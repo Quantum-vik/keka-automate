@@ -32,3 +32,9 @@ macos/build/
 
 # LLD PDF build intermediates
 LLD/*/_build/
+
+# Rust build output
+/target
+
+# Golden fixtures are synthetic; the secret-file patterns above must not hide them
+!/fixtures/samples/session.json

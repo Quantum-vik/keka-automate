@@ -1,0 +1,6 @@
+{
+  "KEKA_BASE_URL": "https://example.keka.com",
+  "KEKA_EMAIL": "test@example.com",
+  "KEKA_PASSWORD": "fake=pass'word",
+  "KEKA_IN_TIME": "09:30"
+}

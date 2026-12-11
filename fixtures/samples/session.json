@@ -1,0 +1,65 @@
+{
+  "cookies": [
+    {
+      "domain": "app.keka.com",
+      "path": "/",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "name": ".AspNetCore.Identity.Application",
+      "value": "fake-identity",
+      "expires": 1796931000.123456
+    },
+    {
+      "domain": "app.keka.com",
+      "path": "/",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "name": "Identity.TwoFactorRememberMe",
+      "value": "fake-remember-me",
+      "expires": 1797651000.654321
+    },
+    {
+      "domain": "app.keka.com",
+      "path": "/",
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax",
+      "name": "fake-session-cookie",
+      "value": "fake",
+      "expires": -1
+    }
+  ],
+  "origins": [
+    {
+      "origin": "https://example.keka.com",
+      "localStorage": [
+        {
+          "name": "access_token",
+          "value": "e30.eyJleHAiOiAxNzk2OTA1ODAwfQ.fake-access-signature"
+        },
+        {
+          "name": "id_token",
+          "value": "e30.eyJleHAiOiAxNzk2OTA1ODAwfQ.fake-id-signature"
+        },
+        {
+          "name": "refresh_token",
+          "value": "fake-refresh-token"
+        },
+        {
+          "name": "expires_at",
+          "value": "1796905800000"
+        },
+        {
+          "name": "access_token_stored_at",
+          "value": "1796869800000"
+        },
+        {
+          "name": "id_token_stored_at",
+          "value": "1796869800000"
+        }
+      ]
+    }
+  ]
+}

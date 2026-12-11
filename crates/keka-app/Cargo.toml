@@ -1,0 +1,11 @@
+[package]
+name = "keka-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+keka-domain.workspace = true
+
+[lints]
+workspace = true

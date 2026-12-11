@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/keka-domain", "crates/keka-app", "crates/keka-infra", "crates/auto-keka"]
+
+[workspace.package]
+version = "2.0.0-alpha.0"
+edition = "2024"
+rust-version = "1.99"
+
+[workspace.dependencies]
+keka-domain = { path = "crates/keka-domain" }
+keka-app = { path = "crates/keka-app" }
+keka-infra = { path = "crates/keka-infra" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+
+# Rune's own [patch.crates-io] at the same rev: Cargo does not inherit a git dependency's patches
+# (Rune crates/rune/README.md, "Depending on Rune"). Every line keeps the one URL and rev.
+[patch.crates-io]
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+
+# Rune's note: full debug info for its crates costs 18-23 GB of RAM per build.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }   # opt-in group, below the individual picks
+unwrap_used = "deny"
+expect_used = "deny"
+print_stdout = "deny"    # the CLI's output uses #[allow(..., reason = "CLI output")]
+dbg_macro = "deny"
+todo = "deny"
+mod_module_files = "deny" # bans mod.rs

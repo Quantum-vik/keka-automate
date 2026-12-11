@@ -1,0 +1,169 @@
+{
+  "now": "2026-12-10T10:00:00+05:30",
+  "state": {
+    "licensed": true,
+    "licenseName": "Test User",
+    "machineId": "942554309c90e81d",
+    "clockedIn": true,
+    "clockInAt": 1796873520000,
+    "clockOutAt": null,
+    "scheduleIn": "09:00",
+    "scheduleOut": "18:00",
+    "sessionDaysLeft": 8,
+    "sessionAlive": true,
+    "tokenExpiresAt": 1796905800000,
+    "identityExpiresAt": 1796931000123.456,
+    "lastFailure": {
+      "ts": 1796819520000,
+      "time": "18:02",
+      "date": "2026-12-09",
+      "kind": "info",
+      "msg": "Auto clock-out FAILED — session expired, sign in again"
+    },
+    "unclosedDay": "2026-12-09",
+    "week": [
+      {
+        "day": "Mon",
+        "date": "12/7",
+        "iso": "2026-12-07",
+        "in": "09:00",
+        "out": "18:05",
+        "today": false,
+        "dim": false,
+        "open": false
+      },
+      {
+        "day": "Tue",
+        "date": "12/8",
+        "iso": "2026-12-08",
+        "in": "09:12",
+        "out": "18:00",
+        "today": false,
+        "dim": false,
+        "open": false
+      },
+      {
+        "day": "Wed",
+        "date": "12/9",
+        "iso": "2026-12-09",
+        "in": "09:01",
+        "out": "—",
+        "today": false,
+        "dim": false,
+        "open": true
+      },
+      {
+        "day": "Thu",
+        "date": "12/10",
+        "iso": "2026-12-10",
+        "in": "09:02",
+        "out": "—",
+        "today": true,
+        "dim": false,
+        "open": false
+      },
+      {
+        "day": "Fri",
+        "date": "12/11",
+        "iso": "2026-12-11",
+        "in": "—",
+        "out": "—",
+        "today": false,
+        "dim": true,
+        "open": false
+      }
+    ],
+    "activity": [
+      {
+        "time": "09:02",
+        "msg": "Clocked in (scheduled)",
+        "kind": "in",
+        "date": "2026-12-10"
+      },
+      {
+        "time": "18:02",
+        "msg": "Auto clock-out FAILED — session expired, sign in again",
+        "kind": "info",
+        "date": "2026-12-09"
+      },
+      {
+        "time": "09:01",
+        "msg": "Clocked in (scheduled)",
+        "kind": "in",
+        "date": "2026-12-09"
+      },
+      {
+        "time": "18:00",
+        "msg": "Clocked out (scheduled)",
+        "kind": "out",
+        "date": "2026-12-08"
+      },
+      {
+        "time": "09:12",
+        "msg": "Clocked in",
+        "kind": "in",
+        "date": "2026-12-08"
+      },
+      {
+        "time": "18:05",
+        "msg": "Clocked out (scheduled)",
+        "kind": "out",
+        "date": "2026-12-07"
+      },
+      {
+        "time": "09:00",
+        "msg": "Clocked in (scheduled)",
+        "kind": "in",
+        "date": "2026-12-07"
+      }
+    ],
+    "depsReady": true,
+    "onboarded": true,
+    "paused": false,
+    "timeoff": [
+      {
+        "date": "2026-12-11",
+        "kind": "leave",
+        "note": "Doctor"
+      },
+      {
+        "date": "2026-12-18",
+        "kind": "wfh",
+        "note": ""
+      },
+      {
+        "date": "2026-12-25",
+        "kind": "holiday",
+        "note": "Christmas"
+      }
+    ],
+    "todayOff": null,
+    "stats": {
+      "week": {
+        "days": 4,
+        "minutes": 1073,
+        "late": 1
+      },
+      "month": {
+        "days": 4,
+        "minutes": 1073,
+        "late": 1
+      }
+    },
+    "version": "1.0.24",
+    "update": {
+      "available": true,
+      "current": "1.0.24",
+      "latest": "1.0.25",
+      "url": "https://github.com/Quantum-vik/keka-automate/releases/latest",
+      "notes": "Fixes."
+    },
+    "rateLimited": false,
+    "needsReauth": false,
+    "config": {
+      "url": "https://example.keka.com",
+      "email": "test@example.com",
+      "configured": true
+    }
+  }
+}

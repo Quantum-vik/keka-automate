@@ -1,15 +1,175 @@
 [
-{"t": "rectangle", "x": 0, "y": 0, "w": 1000, "h": 70, "c": "user", "text": "auto-keka (binary) — presentation + wiring\ncli · ui (Rune) · server (axum) · wiring.rs", "s": 16, "id": "bin"},
-{"t": "rectangle", "x": 0, "y": 140, "w": 470, "h": 112, "c": "hero", "text": "keka-app — business logic\nservices: punch · auth · watchdog\nstatus · settings · license\nports: the traits it needs", "s": 16, "id": "app"},
-{"t": "rectangle", "x": 530, "y": 140, "w": 470, "h": 112, "c": "ai", "text": "keka-infra — adapters\nstore/ (file data services)\nkeka/ (HTTP) · browser/ (CDP)\nos/ (scheduler, notify, id)", "s": 16, "id": "infra"},
-{"t": "rectangle", "x": 0, "y": 320, "w": 1000, "h": 64, "c": "ok", "text": "keka-domain — types and rules; no IO, no async\nPunchAction · DayState · today_state · RetryPolicy · LicenseClaims", "s": 16, "id": "dom"},
-{"t": "arrow", "x": 235, "y": 74, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 62]], "from": "bin", "to": "app"},
-{"t": "text", "x": 249, "y": 92, "s": 16, "c": "body", "text": "calls services"},
-{"t": "arrow", "x": 765, "y": 74, "c": "line", "sw": 2, "p": [[0, 0], [0, 62]], "from": "bin", "to": "infra", "dash": "dashed"},
-{"t": "text", "x": 779, "y": 92, "s": 16, "c": "body", "text": "wiring only"},
-{"t": "arrow", "x": 526, "y": 196, "c": "aizone", "sw": 2, "p": [[0, 0], [-52, 0]], "from": "infra", "to": "app"},
-{"t": "text", "x": 500, "y": 262, "s": 16, "c": "ai", "text": "implements ports", "a": "center"},
-{"t": "arrow", "x": 235, "y": 256, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 60]], "from": "app", "to": "dom"},
-{"t": "arrow", "x": 765, "y": 256, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 60]], "from": "infra", "to": "dom"},
-{"t": "text", "x": 0, "y": 404, "s": 16, "c": "title", "text": "Arrows point at what a crate depends on; Cargo refuses any other import."}
+{
+"t": "rectangle",
+"x": 0,
+"y": 0,
+"w": 1000,
+"h": 70,
+"c": "user",
+"text": "auto-keka (binary) — presentation + wiring\ncli · logging · ui (Rune) · wiring.rs (live adapters)",
+"s": 16,
+"id": "bin"
+},
+{
+"t": "rectangle",
+"x": 0,
+"y": 140,
+"w": 470,
+"h": 112,
+"c": "hero",
+"text": "keka-app — business logic\nservices: punch · auth · watchdog\nschedule · shadow\nports: the traits they use",
+"s": 16,
+"id": "app"
+},
+{
+"t": "rectangle",
+"x": 530,
+"y": 140,
+"w": 470,
+"h": 112,
+"c": "ai",
+"text": "keka-infra — adapters\nstore/ (file data services)\nkeka/ (HTTP) · browser/ (CDP)\nos/ (scheduler, notify, id)",
+"s": 16,
+"id": "infra"
+},
+{
+"t": "rectangle",
+"x": 0,
+"y": 320,
+"w": 1000,
+"h": 64,
+"c": "ok",
+"text": "keka-domain — types and rules; no IO, no async\nPunchAction · DayState · today_state · RetryPolicy · LicenseClaims",
+"s": 16,
+"id": "dom"
+},
+{
+"t": "arrow",
+"x": 235,
+"y": 74,
+"c": "bluezone",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+0,
+62
+]
+],
+"from": "bin",
+"to": "app"
+},
+{
+"t": "text",
+"x": 249,
+"y": 92,
+"s": 16,
+"c": "body",
+"text": "calls services"
+},
+{
+"t": "arrow",
+"x": 765,
+"y": 74,
+"c": "line",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+0,
+62
+]
+],
+"from": "bin",
+"to": "infra",
+"dash": "dashed"
+},
+{
+"t": "text",
+"x": 779,
+"y": 92,
+"s": 16,
+"c": "body",
+"text": "wiring only"
+},
+{
+"t": "arrow",
+"x": 526,
+"y": 196,
+"c": "aizone",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+-52,
+0
+]
+],
+"from": "infra",
+"to": "app"
+},
+{
+"t": "text",
+"x": 500,
+"y": 262,
+"s": 16,
+"c": "ai",
+"text": "implements ports",
+"a": "center"
+},
+{
+"t": "arrow",
+"x": 235,
+"y": 256,
+"c": "bluezone",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+0,
+60
+]
+],
+"from": "app",
+"to": "dom"
+},
+{
+"t": "arrow",
+"x": 765,
+"y": 256,
+"c": "bluezone",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+0,
+60
+]
+],
+"from": "infra",
+"to": "dom"
+},
+{
+"t": "text",
+"x": 0,
+"y": 404,
+"s": 16,
+"c": "title",
+"text": "Arrows point at what a crate depends on; Cargo refuses any other import."
+}
 ]

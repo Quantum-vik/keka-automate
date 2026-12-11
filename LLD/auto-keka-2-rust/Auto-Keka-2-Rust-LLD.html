@@ -63,12 +63,12 @@
 <main>
 <div class="tag">Engineering Tech Spec · Low-Level Design (LLD)</div>
 <h1>Auto-Keka 2.0 (Rust) — Low-Level Design</h1>
-<div class="sub">The Python app rewritten in Rust: punches through Keka's JSON API, a browser only to sign in, a Rune window · a drop-in upgrade from 1.0.24</div>
+<div class="sub">The Python app rewritten in Rust: punches through Keka's JSON API, signs in through Keka's own page in a visible browser window, draws a Rune window · a drop-in upgrade from 1.0.24</div>
 <table class="meta">
-  <tr><td>Ticket</td><td>None (rewrite plan, <code>RUST_PLAN.md</code>)</td><td style="width:26mm;font-weight:600;background:var(--tint)">Status</td><td>Proposed design · Phase 0 not started</td></tr>
-  <tr><td>Repository</td><td>Quantum-vik/keka-automate · <code>rust-rewrite</code> from <code>main</code> @ <code>b216177</code></td><td style="font-weight:600;background:var(--tint)">Date</td><td>11 Dec 2026</td></tr>
+  <tr><td>Ticket</td><td>None (rewrite plan, <code>RUST_PLAN.md</code>)</td><td style="width:26mm;font-weight:600;background:var(--tint)">Status</td><td>In progress: Phases 1–7 and 9 built; Phase 0 U1 and the shadow run pending</td></tr>
+  <tr><td>Repository</td><td>Quantum-vik/keka-automate · <code>rust-rewrite</code> from <code>main</code> @ <code>b216177</code>; the window (Phase 9) and <code>wiring.rs</code> on <code>rust-rewrite-ui</code> @ <code>b8fec22</code></td><td style="font-weight:600;background:var(--tint)">Date</td><td>12 Dec 2026 (first version 11 Dec)</td></tr>
   <tr><td>Author</td><td>Vikrant Singh</td><td style="font-weight:600;background:var(--tint)">Audience</td><td>Developers, reviewers</td></tr>
-  <tr><td>LLD covers</td><td colspan="3">Keka API and sign-in, the punch and auth flows, the Rust workspace, threads, the Rune UI, the phone server, operations, phases, release and rollback</td></tr>
+  <tr><td>LLD covers</td><td colspan="3">Keka API and OAuth sign-in, the punch, auth and shadow flows, the Rust workspace, threads, the Rune UI, operations and measured speed, phases, release, cutover and rollback</td></tr>
   <tr><td>Data covers</td><td colspan="3">The files 2.0 must keep reading and writing unchanged (no database)</td></tr>
 </table>
 
@@ -84,57 +84,59 @@
   <div class="row"><a href="#s6">6. Auth</a><span class="dots"></span><span class="pg" data-for="s6"></span></div>
   <div class="row"><a href="#s7">7. Browser sign-in</a><span class="dots"></span><span class="pg" data-for="s7"></span></div>
   <div class="row"><a href="#s8">8. A punch through the API</a><span class="dots"></span><span class="pg" data-for="s8"></span></div>
-  <div class="row"><a href="#s9">9. Unknowns and spikes</a><span class="dots"></span><span class="pg" data-for="s9"></span></div>
+  <div class="row"><a href="#s9">9. Shadow run</a><span class="dots"></span><span class="pg" data-for="s9"></span></div>
+  <div class="row"><a href="#s10">10. Phase 0 results</a><span class="dots"></span><span class="pg" data-for="s10"></span></div>
   <div class="part">Part C — Rust structure</div>
-  <div class="row"><a href="#s10">10. Layers and crates</a><span class="dots"></span><span class="pg" data-for="s10"></span></div>
-  <div class="row"><a href="#s11">11. Source tree</a><span class="dots"></span><span class="pg" data-for="s11"></span></div>
-  <div class="row"><a href="#s12">12. UI source</a><span class="dots"></span><span class="pg" data-for="s12"></span></div>
-  <div class="row"><a href="#s13">13. Ported from 1.0</a><span class="dots"></span><span class="pg" data-for="s13"></span></div>
-  <div class="row"><a href="#s14">14. Threads and async</a><span class="dots"></span><span class="pg" data-for="s14"></span></div>
-  <div class="row"><a href="#s15">15. Rune desktop UI</a><span class="dots"></span><span class="pg" data-for="s15"></span></div>
-  <div class="row"><a href="#s16">16. Phone server</a><span class="dots"></span><span class="pg" data-for="s16"></span></div>
-  <div class="row"><a href="#s17">17. Coding standards</a><span class="dots"></span><span class="pg" data-for="s17"></span></div>
+  <div class="row"><a href="#s11">11. Layers and crates</a><span class="dots"></span><span class="pg" data-for="s11"></span></div>
+  <div class="row"><a href="#s12">12. Source tree</a><span class="dots"></span><span class="pg" data-for="s12"></span></div>
+  <div class="row"><a href="#s13">13. UI source</a><span class="dots"></span><span class="pg" data-for="s13"></span></div>
+  <div class="row"><a href="#s14">14. Ported from 1.0</a><span class="dots"></span><span class="pg" data-for="s14"></span></div>
+  <div class="row"><a href="#s15">15. Threads and async</a><span class="dots"></span><span class="pg" data-for="s15"></span></div>
+  <div class="row"><a href="#s16">16. Rune desktop UI</a><span class="dots"></span><span class="pg" data-for="s16"></span></div>
+  <div class="row"><a href="#s17">17. Phone server</a><span class="dots"></span><span class="pg" data-for="s17"></span></div>
+  <div class="row"><a href="#s18">18. Coding standards</a><span class="dots"></span><span class="pg" data-for="s18"></span></div>
   <div class="part">Part D — Operations</div>
-  <div class="row"><a href="#s18">18. Processes and when they run</a><span class="dots"></span><span class="pg" data-for="s18"></span></div>
-  <div class="row"><a href="#s19">19. Limits</a><span class="dots"></span><span class="pg" data-for="s19"></span></div>
-  <div class="row"><a href="#s20">20. What is kept and for how long</a><span class="dots"></span><span class="pg" data-for="s20"></span></div>
-  <div class="row"><a href="#s21">21. Libraries</a><span class="dots"></span><span class="pg" data-for="s21"></span></div>
-  <div class="row"><a href="#s22">22. Test, build and system tools</a><span class="dots"></span><span class="pg" data-for="s22"></span></div>
+  <div class="row"><a href="#s19">19. Processes and when they run</a><span class="dots"></span><span class="pg" data-for="s19"></span></div>
+  <div class="row"><a href="#s20">20. Measured runs</a><span class="dots"></span><span class="pg" data-for="s20"></span></div>
+  <div class="row"><a href="#s21">21. Limits</a><span class="dots"></span><span class="pg" data-for="s21"></span></div>
+  <div class="row"><a href="#s22">22. What is kept and for how long</a><span class="dots"></span><span class="pg" data-for="s22"></span></div>
+  <div class="row"><a href="#s23">23. Libraries</a><span class="dots"></span><span class="pg" data-for="s23"></span></div>
+  <div class="row"><a href="#s24">24. Test, build and system tools</a><span class="dots"></span><span class="pg" data-for="s24"></span></div>
   <div class="part">Part E — Delivery</div>
-  <div class="row"><a href="#s23">23. Phases</a><span class="dots"></span><span class="pg" data-for="s23"></span></div>
-  <div class="row"><a href="#s24">24. Release, cutover and rollback</a><span class="dots"></span><span class="pg" data-for="s24"></span></div>
-  <div class="row"><a href="#s25">25. Files deleted and kept</a><span class="dots"></span><span class="pg" data-for="s25"></span></div>
-  <div class="row"><a href="#s26">26. Risks</a><span class="dots"></span><span class="pg" data-for="s26"></span></div>
+  <div class="row"><a href="#s25">25. Phases</a><span class="dots"></span><span class="pg" data-for="s25"></span></div>
+  <div class="row"><a href="#s26">26. Release, cutover and rollback</a><span class="dots"></span><span class="pg" data-for="s26"></span></div>
+  <div class="row"><a href="#s27">27. Files deleted at cutover</a><span class="dots"></span><span class="pg" data-for="s27"></span></div>
+  <div class="row"><a href="#s28">28. Risks</a><span class="dots"></span><span class="pg" data-for="s28"></span></div>
   <div class="part">Appendix — Glossary</div>
 </div>
 
 <h2>Part A — Overview</h2>
 <h3 id="s1">1. What this document is about</h3>
-<p class="lead">Auto-Keka 1.0 punches by loading Keka's web page in a headless browser and clicking its button. 2.0 is a Rust rewrite that calls the JSON API behind that page instead, keeps the browser only for signing in, and draws its window with Rune. Users upgrade by replacing one file.</p>
+<p class="lead">Auto-Keka 1.0 punches by loading Keka's web page in a headless browser and clicking its button. 2.0 is a Rust rewrite that calls the JSON API behind that page instead, opens a browser only when the user signs in, and draws its window with Rune. Users upgrade by replacing one file.</p>
 <figure>
 <div class="dia" data-src="a1_before_now.draw.json" style="--h:62mm"></div>
-<figcaption>Figure A1 — The 11 Dec clock-in, as 1.0 ran it and as 2.0 would: a refreshed token replaces 20 minutes of page loads and a captcha re-login.</figcaption>
+<figcaption>Figure A1 — The 11 Dec clock-in, as 1.0.24 ran it and as 2.0 would: a refreshed token replaces 20 minutes of page loads and a captcha re-login.</figcaption>
 </figure>
 <h4>Summary</h4>
 <ul>
 <li><b>API, not clicks.</b> State comes from <code>GET …/summary</code>, the punch is <code>POST …/webclockin</code>. No button text to misread, no overlays.</li>
-<li><b>Browser only to sign in.</b> A refresh token renews access over HTTPS; Chrome for Testing runs only when that fails.</li>
+<li><b>Sign in once, in Keka's own page.</b> A visible Chrome for Testing window runs Keka's OIDC + PKCE flow; the user picks Microsoft, password or mobile OTP. No stored password, no captcha OCR. Refresh tokens keep the app signed in after that.</li>
 <li><b>Layered Rust, no UI in the core.</b> Domain, business logic and adapters are separate crates; timer runs need no display, and the window is only the top layer.</li>
 <li><b>Rune window and tray.</b> Native on Linux, macOS and Windows; the Swift macOS client is dropped.</li>
 <li><b>Drop-in upgrade.</b> Same CLI flags, data files, session format, schedules and license checks; 1.0.24 is the rollback.</li>
-<li><b>Built in phases with a shadow run.</b> A read-only 2.0 decides beside 1.0 for 10 working days before it punches.</li>
+<li><b>Proven before it punches.</b> A read-only shadow run decides beside 1.0.24 for 10 working days; real clock-in requests stay blocked until Keka's request body is captured (U1).</li>
 </ul>
 
 <h3 id="s2">2. App structure</h3>
-<p class="lead">One binary over three library crates, and outside services. The OS timers and the phone come in through the binary; only <code>keka-infra</code> talks to Keka.</p>
+<p class="lead">One binary over three library crates, and outside services. The OS timers come in through the binary's CLI; only <code>keka-infra</code> talks to Keka and to Chrome.</p>
 <figure>
-<div class="dia" data-src="a2_structure.mmd" style="--h:168mm"></div>
-<figcaption>Figure A2 — How the binary, the core library and the outside services fit together.</figcaption>
+<div class="dia" data-src="a2_structure.mmd" style="--h:212mm"></div>
+<figcaption>Figure A2 — How the binary, the core library and the outside services fit together. Grey parts are temporary or on hold.</figcaption>
 </figure>
 <ul>
-<li><b><code>auto-keka</code> (binary)</b> parses the CLI first: <code>--punch</code> and <code>--check</code> go straight to the core; no arguments starts the Rune window and the phone server.</li>
-<li><b><code>keka-app</code>, <code>keka-infra</code>, <code>keka-domain</code></b> hold everything a punch needs and have no Rune or windowing dependency, so a UI break can't stop a punch (section 10).</li>
-<li><b>Outside</b>: the tenant API with a Bearer token, <code>app.keka.com</code> for tokens, Chrome for Testing for sign-in, GitHub for the update check.</li>
+<li><b>Timer runs:</b> <code>auto-keka</code> parses the CLI first; <code>--punch</code> and <code>--check</code> go straight to the <code>keka-app</code> services, which read and refresh tokens through <code>keka-infra</code>. No arguments opens the Rune window.</li>
+<li><b>Sign-in:</b> only the window starts it ("Sign in with Keka"). Chrome for Testing shows Keka's own page; the app exports the tokens it stores to <code>session.json</code>.</li>
+<li><b>Who owns what:</b> <code>wiring.rs</code> in the binary builds every live adapter; <code>keka-app</code>, <code>keka-infra</code> and <code>keka-domain</code> have no Rune dependency, so a UI break can't stop a punch (section 11).</li>
 </ul>
 
 <h3 id="s3">3. Compatibility contract</h3>
@@ -142,466 +144,486 @@
 <table>
 <thead><tr><th style="width:30mm">Surface</th><th>Must stay identical</th></tr></thead>
 <tbody>
-<tr><td>CLI and exits</td><td><code>--punch in|out [--scheduled]</code>, <code>--check</code>, <code>--version</code>, <code>--app-path</code>, <code>--machine-id</code>; exit 0 ok, 1 retry, 2 needs the user</td></tr>
-<tr><td>Data folder</td><td><code>~/.local/share/Auto-Keka</code>, <code>~/Library/Application Support/Auto-Keka</code>, <code>%APPDATA%\Auto-Keka</code></td></tr>
+<tr><td>CLI and exits</td><td><code>--punch in|out [--scheduled]</code>, <code>--check</code>, <code>--version</code>, <code>--app-path</code>, <code>--machine-id</code>, <code>--help</code>; exit 0 ok, 1 retryable failure, 2 needs the user (sign in again)</td></tr>
+<tr><td>CLI arguments (changed)</td><td>A positional argument (<code>Auto-Keka foo</code>) now exits 2 instead of opening the window: nothing launches the app with arguments, and a typo in a headless run must not open a window that hangs</td></tr>
+<tr><td>Data folder</td><td><code>$XDG_DATA_HOME</code> or <code>~/.local/share/Auto-Keka</code>, <code>~/Library/Application Support/Auto-Keka</code>, <code>%APPDATA%\Auto-Keka</code></td></tr>
 <tr><td>Files</td><td><code>.env</code> keys, <code>history.jsonl</code> lines <code>{ts,time,date,kind,msg}</code>, <code>timeoff.json</code>, <code>paused.flag</code>, <code>failure_dismissed</code>, <code>license.key</code>, <code>remote_token</code></td></tr>
 <tr><td><code>session.json</code></td><td>Playwright storage-state format (<code>cookies[]</code>, <code>origins[].localStorage[]</code>), one writer under <code>session.lock</code>, so 1.0.24 still reads it after a rollback</td></tr>
 <tr><td>License</td><td>Same key format and public key; <code>machine_id()</code> byte-identical on every OS, or machine-locked keys already sold stop working</td></tr>
 <tr><td>Schedules</td><td>Same job names (<code>keka-punch-in/out/check</code>, <code>com.keka.*</code>, <code>\Keka\*</code>) and binary path, rewritten in place</td></tr>
-<tr><td>Phone API</td><td><code>/</code>, <code>/api/state</code>, <code>/events</code>, <code>POST /api/&lt;op&gt;</code>, <code>?t=</code> token, <code>kt</code> cookie, same state keys</td></tr>
-<tr><td>Browsers</td><td>Private folder <code>…/Auto-Keka/ms-playwright</code> (<code>%LOCALAPPDATA%</code> on Windows)</td></tr>
+<tr><td>Phone API</td><td><code>/</code>, <code>/api/state</code>, <code>/events</code>, <code>POST /api/&lt;op&gt;</code>, <code>?t=</code> token, <code>kt</code> cookie, same state keys (Phase 8, on hold)</td></tr>
+<tr><td>Browsers</td><td>Private folder <code>…/Auto-Keka/ms-playwright</code> (<code>%LOCALAPPDATA%</code> on Windows); 2.0's Chrome lives in <code>cft-&lt;version&gt;</code> inside it</td></tr>
 </tbody></table>
 
 <h2>Part B — Keka integration</h2>
 <h3 id="s4">4. Keka's API</h3>
-<p class="lead">Keka's attendance page is an Angular app over a JSON API. Read-only probes with the saved session (9–11 Dec 2026, tenant <code>solytics</code>) found the calls 2.0 needs.</p>
+<p class="lead">Keka's attendance page is an Angular app over a JSON API. Read-only probes with the saved session (9–11 Dec 2026) found the calls 2.0 needs; each day row carries its punches as <code>timeEntries</code>.</p>
 <figure>
 <div class="dia" data-src="b1_api_shapes.draw.json"></div>
-<figcaption>Figure B1 — Today's row while clocked in and a closed day, and the clock-in call as Keka's own code makes it.</figcaption>
+<figcaption>Figure B1 — Today's row after the 11 Dec clock-out, a day off, Keka's own clock, and the clock-in call as Keka's code makes it.</figcaption>
 </figure>
 <table>
 <thead><tr><th style="width:62mm">Call</th><th>What it gives</th></tr></thead>
 <tbody>
-<tr><td><code>GET …/mytime/attendance/summary</code></td><td>31 day rows; <code>validInOutPairs</code>, first and last log of the day</td></tr>
-<tr><td><code>GET …/getcurrentdate</code></td><td>Keka's date and time, used to pick today's row</td></tr>
+<tr><td><code>GET …/mytime/attendance/summary</code></td><td>31 day rows; <code>dayType</code> and <code>timeEntries[]</code> (<code>timestamp</code>, <code>punchStatus</code> 0 In / 1 Out, <code>manualClockinType</code> 1 = web, <code>attendanceLogSource</code>, <code>isDeleted</code>)</td></tr>
+<tr><td><code>GET …/getcurrentdate</code></td><td>Keka's local date and time without a zone, used to pick today's row</td></tr>
 <tr><td><code>GET …/attendancecapturescheme</code></td><td>Policy: <code>manualWebClockinEnabled: true</code>, no location, no IP restriction</td></tr>
-<tr><td><code>POST …/webclockin</code></td><td>The punch (<code>saveWebclockinAttendanceRequest</code> in Keka's JS)</td></tr>
+<tr><td><code>POST …/webclockin</code></td><td>The punch (<code>saveWebclockinAttendanceRequest</code> in Keka's JS); body fields not captured yet</td></tr>
 </tbody></table>
-<p>All responses are <code>{data, succeeded, message, errors}</code>, authorised with <code>Authorization: Bearer &lt;access_token&gt;</code>.</p>
+<p>All responses are <code>{data, succeeded, message, errors}</code>, authorised with <code>Authorization: Bearer &lt;access_token&gt;</code>. The client sends a Chrome User-Agent with the tenant's <code>Origin</code> and <code>Referer</code>, and reports a redirect instead of following it (it means the session went to the sign-in page).</p>
 
 <h3 id="s5">5. Deciding "clocked in"</h3>
-<p class="lead">The double-punch guard reads Keka's data, not the page. The rule below fits the two days observed; Phase 0 checks it on more cases before anything relies on it.</p>
+<p class="lead">The double-punch guard reads Keka's data, not the page: clocked in when the latest entry of today's row that is not deleted has <code>punchStatus == 0</code>. This replaced the first guess, built on <code>validInOutPairs</code>.</p>
 <figure>
 <div class="dia" data-src="b2_state_rule.draw.json"></div>
-<figcaption>Figure B2 — <code>today_state()</code>: in when today has a log that no closed pair ends at.</figcaption>
+<figcaption>Figure B2 — <code>DaySummary::today_state(as_of)</code>: the latest non-deleted entry stamped at or before <code>as_of</code> decides; its <code>punchStatus</code> 0 is In, 1 is Out.</figcaption>
 </figure>
-<div class="warn"><b>Hypothesis U3.</b> Observed only for one open day (11 Dec, no pairs, first = last log) and one closed day (10 Dec, one pair). A second clock-in on the same day and a day off still need checking.</div>
+<p>The domain test covers nine day shapes from a fixture: clocked in, clocked out, two pairs then in again, a deleted clock-out, an empty working day, a day off, two complete pairs, every entry deleted and entries out of order.</p>
+<div class="note"><b>U3 is mostly done.</b> Seen live: the 11 Dec clock-out (<code>0 @11:55:46</code>, <code>1 @20:00:12</code>) and the 6 Dec day off (<code>dayType: 2</code>, no entries). The clocked-in sample is read on Mon 14 Dec after 11:00.</div>
 
 <h3 id="s6">6. Auth</h3>
-<p class="lead">Every API call needs a valid access token. 2.0 gets one the cheapest way that works, and falls back to a browser only when the refresh token is gone.</p>
+<p class="lead">Every API call needs a valid access token. 2.0 refreshes it only when 10 minutes or less are left, and asks the user to sign in only when Keka refuses the refresh token.</p>
 <figure>
 <div class="dia" data-src="b3_auth.draw.json"></div>
-<figcaption>Figure B3 — <code>AuthManager::token()</code>: use, refresh, sign in, or ask the user.</figcaption>
+<figcaption>Figure B3 — <code>obtain_access_token</code>: use, refresh under the lock, or <code>NeedsSignIn</code>.</figcaption>
 </figure>
 <ul>
-<li><b>OIDC.</b> Issuer <code>https://app.keka.com</code>, token endpoint <code>/connect/token</code> (supports <code>refresh_token</code>), client id <code>987cc971-fc22-4454-99f9-16c078fa7ff6</code>, scope <code>offline_access kekahr.api hiro.api</code> (from <code>config.deploy.json</code>, 11 Dec).</li>
-<li><b>Storage.</b> Tokens stay in <code>session.json</code> under the tenant origin's <code>localStorage</code>, as the browser keeps them; a refresh and its rotated tokens are written in one <code>session.lock</code> section.</li>
+<li><b>Refresh (U2).</b> One <code>POST https://app.keka.com/connect/token</code> with <code>grant_type=refresh_token</code>, <code>refresh_token</code> and client id <code>987cc971-fc22-4454-99f9-16c078fa7ff6</code>. It needs a browser User-Agent: with Python's default one, the Azure Application Gateway in front answers <code>403</code> before Keka sees the request. The reply holds a 24 h access token (<code>expires_in: 86400</code>).</li>
+<li><b>Rotation.</b> The refresh token changes on every refresh, and the old one is never reused (reuse may revoke the whole token family). The six localStorage keys (<code>access_token</code>, <code>refresh_token</code>, <code>id_token</code>, <code>expires_at</code>, <code>access_token_stored_at</code>, <code>id_token_stored_at</code>, all epoch ms) are written in the same <code>session.lock</code> section as the refresh, in a task of their own so a cancelled caller can't drop them.</li>
+<li><b>Failures.</b> A 400 or 401 from <code>/connect/token</code>, an unparseable 200 or a failed save (after 3 retries) is <code>NeedsSignIn</code> (exit 2), never a retry loop; 403, 429 and 5xx are exit 1.</li>
 </ul>
 
 <h3 id="s7">7. Browser sign-in</h3>
-<p class="lead">The only browser use left: password, captcha and, when the device pass has expired, an email OTP. It then exports the session exactly as Playwright would.</p>
+<p class="lead">The only browser use left. The window opens Keka's own sign-in page in Chrome for Testing; Keka's page runs its OIDC + PKCE flow, so the app builds no authorize URL and exchanges no code itself.</p>
 <figure>
 <div class="dia" data-src="b4_signin.mmd" style="--w:182mm"></div>
-<figcaption>Figure B4 — Sign-in over CDP with the captcha read by tesseract; the OTP needs a person.</figcaption>
-</figure>
-<p>Captcha OCR keeps 1.0's settings: threshold at 230, 4× scale, <code>tesseract --psm 7 --oem 1</code>, A–Z and 0–9, 5 characters. The CDP library (<code>chromiumoxide</code> or <code>headless_chrome</code>) is chosen by the Phase 0 spike.</p>
-
-<h3 id="s8">8. A punch through the API</h3>
-<p class="lead">The punch keeps 1.0's gates and retry loop; only the attempt changes. It reads the real state, posts the punch, and records it only after Keka shows it.</p>
-<figure>
-<div class="dia" data-src="b5_punch.mmd" style="--w:182mm"></div>
-<figcaption>Figure B5 — One scheduled clock-out: token, state, punch, confirm, history.</figcaption>
+<figcaption>Figure B4 — "Sign in with Keka": a visible window, the user's own sign-in method, tokens exported once all three keys appear.</figcaption>
 </figure>
 <table>
-<thead><tr><th style="width:44mm">Step</th><th style="width:60mm">1.0 (page)</th><th>2.0 (API)</th></tr></thead>
+<thead><tr><th style="width:44mm">Part</th><th>As built (<code>keka-infra/src/browser/</code>)</th></tr></thead>
 <tbody>
-<tr><td>Read state</td><td>Wait for a button, settle 1.5 s</td><td><code>GET summary</code>, <code>today_state()</code></td></tr>
-<tr><td>Punch</td><td>Two clicks, overlay fallback</td><td><code>POST webclockin</code></td></tr>
-<tr><td>Confirm</td><td>Other button within 30 s</td><td>State flips in <code>summary</code> within 30 s</td></tr>
-<tr><td>Session expired</td><td>Captcha re-login in the page</td><td>Refresh token; sign-in only if that fails</td></tr>
+<tr><td>Chrome for Testing</td><td>159.0.8154.59, pinned with a SHA-256 per platform zip (Google publishes none), checked before unpacking with <code>zip</code>. It lives in <code>ms-playwright/cft-&lt;version&gt;</code>, never <code>chromium-*</code>: 1.0.24's Playwright deletes <code>chromium-*</code> folders it doesn't own</td></tr>
+<tr><td>CDP</td><td><code>chromiumoxide</code> (picked over <code>headless_chrome</code>: async on tokio). Visible window, fresh profile in a temporary folder deleted afterwards, <code>respect_https_errors</code>; on Linux without Chrome's sandbox, as 1.0.24's Playwright runs (Ubuntu 24.04's AppArmor blocks it)</td></tr>
+<tr><td>Done when</td><td>The tenant origin's localStorage holds <code>access_token</code>, <code>refresh_token</code> and <code>expires_at</code> (polled every 1 s). Gives up after 10 min or when the user closes the tab</td></tr>
+<tr><td>Who may start it</td><td>Only the desktop window. Timer runs notify "Sign in to Keka" and exit 2</td></tr>
+<tr><td>Password + captcha fallback</td><td>Not built. Open decision 5: only if the shadow run shows refresh tokens dying while nobody is at the machine</td></tr>
 </tbody></table>
 
-<h3 id="s9">9. Unknowns and spikes</h3>
-<p class="lead">Three facts are not known yet, and one library choice is open. Phase 0 settles each before any Rust code depends on it.</p>
+<h3 id="s8">8. A punch through the API</h3>
+<p class="lead">The punch keeps 1.0.24's gates and retry rules; only the attempt changes. It holds <code>session.lock</code> from the state read to the history line, so two runs can't both see "out" and punch twice.</p>
+<figure>
+<div class="dia" data-src="b5_punch.mmd" style="--w:182mm"></div>
+<figcaption>Figure B5 — One scheduled clock-out in <code>PunchServices::run_punch</code>: gates, token, locked read, punch, confirm, history.</figcaption>
+</figure>
 <table>
-<thead><tr><th style="width:12mm">Id</th><th style="width:58mm">Question</th><th>How Phase 0 answers it</th></tr></thead>
+<thead><tr><th style="width:34mm">Step</th><th style="width:52mm">1.0.24 (page)</th><th>2.0 (API)</th></tr></thead>
 <tbody>
-<tr><td>U1</td><td>The exact <code>webclockin</code> body and reply</td><td>Record one real scheduled punch from a source run of 1.0: method, path, field names, no token or values</td></tr>
-<tr><td>U2</td><td>Does the refresh work outside the browser, does it rotate, how long does it live</td><td>Back up <code>session.json</code>, refresh once with <code>curl</code>, write the rotated tokens back under the lock</td></tr>
-<tr><td>U3</td><td>The "clocked in now" rule</td><td>Log today's row at clock-in, clock-out, a second clock-in and a day off</td></tr>
-<tr><td>CDP</td><td>Which Rust CDP library</td><td>A 50-line sign-in with password and captcha on Linux that exports cookies and <code>localStorage</code></td></tr>
+<tr><td>Read state</td><td>Wait for a button, settle 1.5 s</td><td><code>getcurrentdate</code> + <code>summary</code>, <code>today_state()</code>, under the lock</td></tr>
+<tr><td>Punch</td><td>Two clicks, overlay fallback</td><td><code>POST webclockin</code>; a loopback-only guard blocks it for real tenants until U1 is captured</td></tr>
+<tr><td>Confirm</td><td>Other button within 30 s</td><td>State flips in <code>summary</code>, polled every 5 s for 30 s</td></tr>
+<tr><td>Session expired</td><td>Captcha re-login in the page</td><td>Refresh ahead of expiry; a 401 forces one refresh per run, then <code>NeedsSignIn</code></td></tr>
+<tr><td>Result</td><td>Exit code only</td><td><code>PunchRunOutcome::Punched</code> or <code>Skipped(reason)</code> (paused, time off, weekend, outside the window, already in, not clocked in), exit 0 for both</td></tr>
+</tbody></table>
+<p>Kept from 1.0.24: 9 tries 15 min apart within 2 h, a clock-in retry stops before the out time, catch-up after 2 min late, stop when the user punched by hand or paused, exit 2 stops the retries, history kinds <code>in</code>/<code>out</code>/<code>info</code>. <b>Decision 1:</b> a punch never checks the license; only the window does.</p>
+
+<h3 id="s9">9. Shadow run</h3>
+<p class="lead">From Mon 14 Dec, 2.0 runs beside 1.0.24 at the same times on this machine and records what it would do, without punching. Its timers were installed on 11 Dec.</p>
+<figure>
+<div class="dia" data-src="b6_shadow.draw.json"></div>
+<figcaption>Figure B6 — <code>--punch in|out --scheduled --shadow</code> is judged as of its own start, so 1.0.24's punch seconds later never counts.</figcaption>
+</figure>
+<ul>
+<li><b>Read-only.</b> It never refreshes a token and never writes <code>session.json</code> or the run logs (1.0.24 still writes those). One line per run goes to <code>logs/shadow.jsonl</code>: <code>ts_ms</code>, action, decision (<code>punch</code>, <code>skip</code>, <code>retry</code>, <code>needs_user</code>, <code>unreadable</code>), reason, catch-up, Keka's state, <code>dayType</code>, Keka's time, <code>expires_at_ms</code>, error. No token or body.</li>
+<li><b>Stale token.</b> On a 401 it re-reads <code>session.json</code> every 60 s for up to 45 min, waiting for 1.0.24 to save a fresh token, and records <code>unreadable</code> if none comes.</li>
+<li><b>Exit rule.</b> Decisions match 1.0.24's real outcome on 10 consecutive working days, including a catch-up or late start if one happens. A day that ended <code>unreadable</code> counts only if its local-gate decision matched, and at most 3 of the 10 may be like that.</li>
+</ul>
+
+<h3 id="s10">10. Phase 0 results</h3>
+<p class="lead">Three facts about Keka were unknown and one library choice was open. All but the clock-in body are settled (probes on 11 Dec, after the 20:00 clock-out).</p>
+<table>
+<thead><tr><th style="width:12mm">Id</th><th style="width:46mm">Question</th><th style="width:14mm">State</th><th>Result</th></tr></thead>
+<tbody>
+<tr><td>U1</td><td>The exact <code>webclockin</code> body and reply</td><td>Open</td><td>Captured Mon 14 Dec about 10:55: the user clocks in by hand in the Rust sign-in window on the attendance page while CDP records method, path, body field names and value types, and the response (no tokens; <code>examples/capture_clock_in_request.rs</code>). 1.0.24's 11:00 run then finds the user clocked in and skips. Until then, real POSTs are blocked</td></tr>
+<tr><td>U2</td><td>Does the refresh work outside the browser; does it rotate; how long does it live</td><td>Done</td><td>Yes, with a browser User-Agent (403 otherwise). Rotates on every refresh; access token 24 h; six keys in epoch ms. After the rewrite 1.0.24 still signed in and <code>summary</code> returned 200. Unused refresh-token lifetime still unknown</td></tr>
+<tr><td>U3</td><td>The "clocked in now" rule</td><td>Mostly</td><td>Latest non-deleted <code>timeEntries</code> entry has <code>punchStatus == 0</code> (section 5); the clocked-in sample on 14 Dec</td></tr>
+<tr><td>CDP</td><td>Which Rust CDP library</td><td>Done</td><td><code>chromiumoxide</code>. Real sign-in on 11 Dec: tokens and <code>expires_at</code> captured, <code>summary</code> 200, refresh rotated, 1.0.24 loads the page with the exported session</td></tr>
 </tbody></table>
 
 <h2>Part C — Rust structure</h2>
-<h3 id="s10">10. Layers and crates</h3>
+<h3 id="s11">11. Layers and crates</h3>
 <p class="lead">Four crates, one per layer. The business logic in <code>keka-app</code> never touches a file, a socket or the UI; the data services and outside systems live in <code>keka-infra</code>, behind traits the business logic owns. Cargo's dependency graph enforces the split.</p>
 <figure>
 <div class="dia" data-src="c0_layers.draw.json"></div>
 <figcaption>Figure C1 — The layers: presentation calls business logic, adapters implement its ports, and everything shares the domain.</figcaption>
 </figure>
 <table>
-<thead><tr><th style="width:26mm">Crate</th><th style="width:60mm">Owns</th><th>Must not depend on</th></tr></thead>
+<thead><tr><th style="width:26mm">Crate</th><th style="width:66mm">Owns</th><th>Must not depend on</th></tr></thead>
 <tbody>
-<tr><td><code>keka-domain</code></td><td>Types and pure rules: punch state, windows, retry policy, license claims, stats</td><td>tokio, reqwest, files, Rune; it is plain synchronous Rust</td></tr>
-<tr><td><code>keka-app</code></td><td>Services (the BLL) and the port traits they need</td><td><code>keka-infra</code>, reqwest, the file system, Rune</td></tr>
-<tr><td><code>keka-infra</code></td><td>Data services over the files, the Keka HTTP client, browser sign-in, OS scheduler, notifications, machine id</td><td>Rune, axum; it never decides, it only does</td></tr>
-<tr><td><code>auto-keka</code></td><td>CLI, Rune window, phone server, and <code>wiring.rs</code>, the one place that builds the live adapters</td><td>Nothing below talks back to it</td></tr>
+<tr><td><code>keka-domain</code></td><td>Types and pure rules: today's state, punch windows, catch-up, skip reasons, tokens, license claims, stats</td><td>tokio, reqwest, files, Rune; plain synchronous Rust</td></tr>
+<tr><td><code>keka-app</code></td><td>Services: punch, auth, watchdog, schedule, shadow; the port traits they use; <code>AppError</code> → exit codes</td><td><code>keka-infra</code>, reqwest, the file system, Rune</td></tr>
+<tr><td><code>keka-infra</code></td><td>Files in the data folder, the Keka HTTP client and token endpoint, browser sign-in, OS schedulers, notifications, machine id</td><td>Rune; it never decides, it only does</td></tr>
+<tr><td><code>auto-keka</code></td><td>CLI, logging, the Rune window, and <code>wiring.rs</code>, the one place that builds the live adapters</td><td>Nothing below talks back to it</td></tr>
 </tbody></table>
-<p><b>Ports.</b> <code>keka-app/src/ports.rs</code> declares what the services need; <code>keka-infra</code> implements it for real, the tests implement it with in-memory fakes. Services are generic over one <code>Ports</code> bundle, so calls are static (no boxing, no <code>async-trait</code>). Port methods return <code>impl Future + Send</code>, so services also run on the window's multi-thread runtime.</p>
-<pre><code>type ApiResult&lt;T&gt; = Result&lt;T, ApiError&gt;;
-
-pub trait KekaApi {
-    fn summary(&amp;self, t: &amp;AccessToken) -&gt; impl Future&lt;Output = ApiResult&lt;Vec&lt;DaySummary&gt;&gt;&gt; + Send;
-    fn web_clock(&amp;self, t: &amp;AccessToken, a: PunchAction) -&gt; impl Future&lt;Output = ApiResult&lt;()&gt;&gt; + Send;
+<p><b>Ports, no global bundle.</b> <code>keka-app/src/ports.rs</code> declares <code>KekaApi</code>, <code>TokenEndpoint</code>, <code>SessionRepo</code>, <code>Clock</code>, <code>Notifier</code>, <code>PunchFiles</code>, <code>Scheduler</code> and <code>SettingsRepo</code>. Each service takes only the ports it uses, as plain generics or one small struct of them; calls are static (no boxing, no <code>async-trait</code>), and port methods return <code>impl Future + Send</code> so the services also run on the window's multi-thread runtime.</p>
+<pre><code>pub struct PunchServices&lt;Keka, Session, Endpoint, Files, Timer, Alerter&gt; {
+    pub keka: Keka,               // KekaApi
+    pub session: Session,         // SessionRepo: session.json + session.lock
+    pub token_endpoint: Endpoint, // TokenEndpoint: /connect/token
+    pub files: Files,             // PunchFiles: gates, history
+    pub clock: Timer,             // Clock
+    pub notifier: Alerter,        // Notifier
 }
+// WatchdogServices takes the same minus KekaApi; apply_schedule takes
+// SettingsRepo, Scheduler, PunchFiles and Clock as plain arguments.</code></pre>
+<p><b>Schedules.</b> <code>apply_schedule</code> installs the jobs first and saves the times to <code>.env</code> only when that worked. If the install fails, it makes one best-effort reinstall of the times already in <code>.env</code>, because a writer may have replaced the job files before enabling them failed (this rollback is on <code>rust-rewrite-ui</code>; <code>rust-rewrite</code> has install-then-save only).</p>
+<p><code>SessionRepo::acquire_session_lock</code> returns a lock value, and holding it is the only way to call <code>write_tokens</code>, so a refresh can't be saved outside <code>session.lock</code>. File-backed adapters share one atomic writer (<code>tempfile</code>: unique tmp, 0600, persist).</p>
 
-pub trait Ports: Send + Sync {
-    type Api: KekaApi;
-    type Session: SessionRepo;
-    type History: HistoryRepo;
-    type Clock: Clock;
-    // … SignIn, TokenEndpoint, SettingsRepo, TimeoffRepo, PauseRepo,
-    //   LicenseRepo, Scheduler, Notifier
-}
-
-pub struct PunchService&lt;P: Ports&gt; {
-    ports: P,
-}</code></pre>
-<p>The "data services" are one repository per file: <code>SessionRepo</code>, <code>SettingsRepo</code> (<code>.env</code>), <code>HistoryRepo</code>, <code>TimeoffRepo</code>, <code>PauseRepo</code>, <code>LicenseRepo</code>. Each file-backed implementation shares one atomic writer (<code>.tmp</code> + rename, 0600) and <code>session.lock</code>.</p>
-
-<h3 id="s11">11. Source tree</h3>
-<p class="lead">Every file the rewrite adds. Modules use <code>name.rs</code> next to a <code>name/</code> folder, never <code>mod.rs</code>. The window's files are in the next section.</p>
-<pre><code>keka-automate/                       branch rust-rewrite
+<h3 id="s12">12. Source tree</h3>
+<p class="lead">The files as built on 12 Dec. Modules use <code>name.rs</code> next to a <code>name/</code> folder, never <code>mod.rs</code>. The window's files are in the next section.</p>
+<pre><code>keka-automate/                       branch rust-rewrite (window: rust-rewrite-ui)
 ├── Cargo.toml                       workspace: members, [workspace.package], [workspace.dependencies],
 │                                    [workspace.lints], [patch.crates-io] for Rune at bf4d064…
-├── Cargo.lock                       every crate version fixed
-├── rust-toolchain.toml              channel 1.99.1 (Rune's pin), clippy, rustfmt
-├── rustfmt.toml  clippy.toml        style_edition = "2024"; lint settings (section 17)
+├── Cargo.lock  rust-toolchain.toml  channel 1.99.1 (Rune's pin), clippy, rustfmt
+├── rustfmt.toml  clippy.toml        style_edition = "2024"; lint settings (section 18)
 ├── crates/
-│   ├── keka-domain/                 types and rules; no IO, no async
-│   │   └── src/
-│   │       ├── lib.rs               crate docs, re-exports
-│   │       ├── attendance.rs        DaySummary, InOutPair, DayState, today_state()
-│   │       ├── punch.rs             PunchAction, PunchWindow, RetryPolicy, catch-up rule
-│   │       ├── schedule.rs          WorkSchedule, ClockTime ("HH:MM"), weekdays
-│   │       ├── session.rs           AccessToken, RefreshToken (redacted Debug), TokenSet
-│   │       ├── license.rs           LicenseKey, LicenseClaims, MachineId, verify()
-│   │       ├── history.rs           HistoryEntry, HistoryKind (in / out / info)
-│   │       ├── timeoff.rs           TimeOff, OffKind (leave / holiday / wfh)
-│   │       ├── stats.rs             WeekStrip, Stats, CSV rows
-│   │       └── error.rs             DomainError
-│   ├── keka-app/                    business logic (BLL): services and ports
-│   │   ├── src/
-│   │   │   ├── lib.rs
-│   │   │   ├── ports.rs             KekaApi, TokenEndpoint, SignIn, *Repo, Scheduler, Notifier,
-│   │   │   │                        Clock, UpdateSource; the Ports bundle
-│   │   │   ├── punch.rs  punch/     PunchService: gates.rs  attempt.rs  retry.rs
-│   │   │   ├── auth.rs              AuthService: token → refresh → sign-in → NeedsUser
-│   │   │   ├── watchdog.rs          WatchdogService (--check)
-│   │   │   ├── status.rs            StatusService → AppState (1.0's state keys)
-│   │   │   ├── settings.rs          SettingsService: credentials, schedule, time off, pause
-│   │   │   ├── license.rs           LicenseService: activate, current
-│   │   │   ├── shadow.rs            ShadowService: decide, never punch (Phases 3–11)
-│   │   │   └── error.rs             AppError → exit codes 0 / 1 / 2
-│   │   └── tests/                   services against in-memory fakes (fakes.rs)
+│   ├── keka-domain/src/             types and rules; no IO, no async
+│   │   ├── lib.rs                   crate docs, to_hex
+│   │   ├── attendance.rs            DaySummary, TimeEntry, TodayState, today_state(), find_day()
+│   │   ├── punch.rs                 PunchAction, PunchMode, WorkSchedule, SkipReason, catch-up rule
+│   │   ├── session.rs               AccessToken, RefreshToken, IdToken (redacted Debug), TokenSet
+│   │   ├── license.rs               license claims, PUBLIC_KEY, verify
+│   │   ├── history.rs  time_off.rs  HistoryEntry, HistoryKind; TimeOff, TimeOffKind
+│   │   └── stats.rs                 week strip, stats, unclosed workday, CSV rows
+│   ├── keka-app/src/                business logic (BLL): services and ports
+│   │   ├── lib.rs  error.rs         AppError → exit codes 0 / 1 / 2
+│   │   ├── ports.rs                 the eight port traits (section 11)
+│   │   ├── punch.rs                 PunchServices: gates, retries, locked attempt
+│   │   ├── auth.rs                  obtain_access_token, refresh_holding_lock
+│   │   ├── watchdog.rs              WatchdogServices (--check)
+│   │   ├── schedule.rs              apply_schedule: install, save .env, roll back
+│   │   ├── shadow.rs                record_scheduled_punch: decide, never punch
+│   │   └── test_fakes.rs            in-memory ports for the service tests
 │   ├── keka-infra/                  adapters: data services and outside systems
 │   │   ├── src/
-│   │   │   ├── lib.rs
-│   │   │   ├── paths.rs             data folder and browsers folder per OS
+│   │   │   ├── lib.rs  paths.rs     data folder and browsers folder per OS
 │   │   │   ├── store.rs  store/     atomic.rs  lock.rs  env_file.rs  session_file.rs
-│   │   │   │                        history_file.rs  timeoff_file.rs  pause_flag.rs
-│   │   │   │                        license_file.rs  token_file.rs
+│   │   │   │                        history_file.rs  time_off_file.rs (pause, license, token in store.rs)
 │   │   │   ├── keka.rs  keka/       client.rs (KekaApi)  token.rs (TokenEndpoint)  dto.rs
-│   │   │   ├── browser.rs  browser/ cft.rs (Chrome for Testing)  signin.rs (SignIn)  ocr.rs
-│   │   │   ├── os.rs  os/           clock.rs  machine_id.rs  notifier.rs
-│   │   │   │                        scheduler/ systemd.rs cron.rs launchd.rs schtasks.rs autostart.rs
-│   │   │   └── update.rs            GitHub latest release (UpdateSource)
-│   │   └── tests/                   wiremock fake Keka, temp data folders, fixtures
+│   │   │   ├── browser.rs  browser/ chrome_for_testing.rs  signin.rs (visible window, export)
+│   │   │   └── os.rs  os/           clock, notifier; machine_id.rs
+│   │   │                            scheduler.rs scheduler/ systemd.rs cron.rs launchd.rs
+│   │   │                                                    schtasks.rs autostart.rs
+│   │   ├── examples/                capture_clock_in_request.rs  refresh_session_once.rs  sign_in_once.rs
+│   │   └── tests/                   auth.rs  browser.rs  keka_client.rs  scheduler.rs  store.rs
 │   └── auto-keka/                   binary: presentation and wiring
 │       ├── src/
 │       │   ├── main.rs              parse the CLI before any UI init
-│       │   ├── wiring.rs            builds the live adapters; impl Ports for Live
-│       │   ├── cli.rs               clap: contract flags, --shadow
-│       │   ├── ui.rs  ui/           Rune window (section 12)
-│       │   └── server.rs  server/   routes.rs  events.rs  token.rs (phone page)
+│       │   ├── cli.rs               clap: contract flags, hidden --shadow
+│       │   ├── logging.rs           start_logging: rotation, level caps
+│       │   ├── wiring.rs            builds the live adapters and service structs
+│       │   └── ui.rs  ui/           Rune window (section 13)
 │       └── tests/                   cli.rs (exit codes)  ui.rs (headless)  snapshots/
 ├── ui/index.html                    phone page; moves to crates/auto-keka/web/ at cutover
-├── fixtures/                        golden files from 1.0: machine ids, license vectors, samples
-├── packaging/                       appimage/  macos/  windows/  icons/
-├── .github/workflows/               ci.yml  release.yml
+├── fixtures/                        golden data from 1.0.24: keka, license, samples, schedules
 └── tools/                           seller-only Python (license tools), unchanged</code></pre>
-<p>Unit tests sit beside the code in <code>#[cfg(test)]</code> modules. <code>keka-domain</code> and <code>keka-app</code> test without IO; only <code>keka-infra</code> and the binary touch files, a fake Keka or a window.</p>
+<p>Unit tests sit beside the code in <code>#[cfg(test)]</code> modules. <code>keka-domain</code> and <code>keka-app</code> test without IO; <code>keka-infra</code> tests run against <code>wiremock</code> and temporary data folders. Not built yet: the phone server (<code>server/</code>, Phase 8) and the GitHub update check.</p>
 
-<h3 id="s12">12. UI source</h3>
-<p class="lead">The window lives in the binary under <code>src/ui/</code>. Views are pure functions of <code>UiState</code>; every action is a <code>Command</code> handed to the services, so no view calls the network.</p>
-<pre><code>crates/auto-keka/
-├── src/ui.rs                  App setup: 860×760 (min 560×640), frameless, single_instance,
-│                              tray, login_item; on_ready starts the bridge
-├── src/ui/
-│   ├── state.rs               UiState = AppState from StatusService + UI-only fields
-│   │                          (open panel, form drafts, busy action, toasts)
-│   ├── commands.rs            Command: ClockIn, ClockOut, Refresh, SubmitOtp, SaveCreds,
-│   │                          ApplySchedule, AddTimeoff, SetPause, ActivateLicense, ExportCsv…
-│   ├── bridge.rs              tokio runtime ⇄ UI: run a Command on a service, wake with new state
-│   ├── gates.rs               which screen: license → setup → onboarding → main
-│   ├── theme.rs               rune-kit Kit from DESIGN.md tokens, light and dark
-│   ├── tray.rs                tray / macOS menu bar: status line, Clock in/out, Open, Quit
-│   ├── views.rs  views/       whole screens
-│   │   ├── titlebar.rs        window controls, automation switch, settings gear
-│   │   ├── license_gate.rs    key input, machine id with copy
-│   │   ├── setup.rs           Chrome download progress and log lines
-│   │   ├── onboarding.rs  onboarding/   account.rs  signin.rs  schedule.rs  done.rs
-│   │   ├── main_view.rs       puts the widgets together
-│   │   ├── otp.rs             inline OTP prompt
-│   │   └── settings.rs  settings/       account.rs  phone.rs  schedule.rs  timeoff.rs
-│   │                                    pause.rs  export.rs  updates.rs
-│   └── widgets.rs  widgets/   Auto-Keka's own pieces; rune-kit supplies the rest
-│       ├── status_hero.rs     state, punch line, worked-time timer, progress rail
-│       ├── next_punch.rs      countdown card
-│       ├── device_pass.rs     "9 of 14 days left" bar
-│       ├── week_strip.rs      Mon–Fri cells, Leave and No clock-out marks
-│       ├── stats_row.rs       worked, days present, late, this month
-│       ├── activity_list.rs   history rows (virtual_rows)
-│       ├── banners.rs         update, off-day, failure (rune-kit Callout)
-│       └── qr.rs              qrcode matrix to Rune Pixels
-├── assets/                    icon.png; fonts/ (bundled condensed font, e.g. Roboto Condensed)
-└── tests/ui.rs, snapshots/    headless_runtime clicks; baseline PNGs per screen, light and dark</code></pre>
+<h3 id="s13">13. UI source</h3>
+<p class="lead">The window lives in the binary under <code>src/ui/</code>. Views are pure functions of <code>UiState</code>; every action is a <code>Command</code> handed to a <code>keka-app</code> service through <code>bridge.rs</code>, so no view calls the network.</p>
+<pre><code>crates/auto-keka/src/
+├── ui.rs                    App setup: 860×760 (min 560×640), frameless, single_instance, tray
+└── ui/
+    ├── state.rs             UiState = the services' state + UI-only fields
+    ├── commands.rs          Command: Reload, Refresh, InstallBrowser, ActivateLicense, SaveTenantUrl,
+    │                        SignIn, ApplySchedule, RepairSchedule, AddTimeOff, RemoveTimeOff,
+    │                        Pause, Resume, Punch, ExportCsv, DismissFailure
+    ├── bridge.rs            tokio ⇄ UI: run a Command on a service, wake with new state
+    ├── gates.rs             license → setup → onboarding → main
+    ├── theme.rs             rune-kit Kit from DESIGN.md tokens, light and dark
+    ├── tray.rs              tray / macOS menu bar: Show, Clock in, Clock out, Quit
+    ├── views.rs  views/     titlebar.rs  license_gate.rs  setup.rs  main_view.rs
+    │                        onboarding.rs onboarding/ (account signin schedule done)
+    │                        settings.rs settings/ (account schedule timeoff pause export updates)
+    └── widgets.rs widgets/  status_hero.rs  next_punch.rs  device_pass.rs  week_strip.rs
+                             stats_row.rs  activity_list.rs  banners.rs</code></pre>
 <table>
-<thead><tr><th style="width:74mm">1.0 <code>ui/index.html</code> (lines)</th><th>2.0 file</th></tr></thead>
+<thead><tr><th style="width:74mm">1.0 <code>ui/index.html</code></th><th>2.0 file</th></tr></thead>
 <tbody>
-<tr><td>Title bar, automation switch (406–425)</td><td><code>views/titlebar.rs</code></td></tr>
-<tr><td>Update, off-day, failure banners (429–446)</td><td><code>widgets/banners.rs</code></td></tr>
-<tr><td>Status hero, timer, rail (449–456)</td><td><code>widgets/status_hero.rs</code></td></tr>
-<tr><td>Clock in / out / Refresh, OTP box (459–476)</td><td><code>views/main_view.rs</code> (rune-kit <code>Button</code>), <code>views/otp.rs</code></td></tr>
-<tr><td>Next punch, device pass (480–490)</td><td><code>widgets/next_punch.rs</code>, <code>widgets/device_pass.rs</code></td></tr>
-<tr><td>Week strip, stats, activity (496–508)</td><td><code>widgets/week_strip.rs</code>, <code>stats_row.rs</code>, <code>activity_list.rs</code></td></tr>
-<tr><td>Settings sheet (513–613)</td><td><code>views/settings/*</code> with <code>Field</code>, <code>TextInput</code>, <code>TimeField</code>, <code>Switch</code></td></tr>
-<tr><td>Setup, onboarding, license gate (617–707)</td><td><code>views/setup.rs</code>, <code>views/onboarding/*</code>, <code>views/license_gate.rs</code></td></tr>
-<tr><td><code>applyGates</code>, render loop (1259–1304)</td><td><code>gates.rs</code>; Rune redraws on state change, so no timer loop</td></tr>
+<tr><td>Title bar, automation switch</td><td><code>views/titlebar.rs</code></td></tr>
+<tr><td>Update, off-day, failure banners</td><td><code>widgets/banners.rs</code></td></tr>
+<tr><td>Status hero, timer, rail</td><td><code>widgets/status_hero.rs</code></td></tr>
+<tr><td>Clock in / out / Refresh</td><td><code>views/main_view.rs</code> (rune-kit <code>Button</code>); the OTP box is gone</td></tr>
+<tr><td>Next punch, device pass</td><td><code>widgets/next_punch.rs</code>, <code>widgets/device_pass.rs</code></td></tr>
+<tr><td>Week strip, stats, activity</td><td><code>widgets/week_strip.rs</code>, <code>stats_row.rs</code>, <code>activity_list.rs</code></td></tr>
+<tr><td>Settings sheet</td><td><code>views/settings</code>: account ("Sign in with Keka"), schedule, time off, automation; the phone QR is hidden until Phase 8</td></tr>
+<tr><td>Setup, onboarding, license gate</td><td><code>views/setup.rs</code>, <code>views/onboarding</code>, <code>views/license_gate.rs</code>; no password or OTP screen</td></tr>
+<tr><td><code>applyGates</code>, render loop</td><td><code>gates.rs</code>; Rune redraws on state change, so no timer loop</td></tr>
 </tbody></table>
-<p>The theme maps <code>DESIGN.md</code> into a rune-kit <code>Kit</code>: paper <code>#ffffff</code>, ink <code>#17191f</code>, primary <code>#2a39a8</code>, red <code>#c3202b</code>, amber <code>#8f5300</code>, and the dark set. The font is bundled, because 1.0 relied on whichever condensed font each OS had.</p>
+<p>The theme keeps <code>DESIGN.md</code>: paper <code>#ffffff</code>, ink <code>#17191f</code>, primary <code>#2a39a8</code>, red <code>#c3202b</code>, amber <code>#8f5300</code>, and the dark set.</p>
 
-<h3 id="s13">13. Ported from 1.0</h3>
-<p class="lead">Where each part of the Python app lands, so nothing is left behind. Page-clicking code is not ported; the API replaces it.</p>
+<h3 id="s14">14. Ported from 1.0</h3>
+<p class="lead">Where each part of the Python app lands, so nothing is left behind. Page-clicking and captcha code is not ported: the API and the OAuth window replace it.</p>
 <table>
 <thead><tr><th style="width:80mm">1.0 (Python)</th><th>2.0 (crate / file)</th></tr></thead>
 <tbody>
 <tr><td><code>_app_data_dir</code>, <code>_default_browsers_dir</code>, <code>_load_env</code>, <code>update_env</code></td><td>infra <code>paths.rs</code>, <code>store/env_file.rs</code></td></tr>
-<tr><td><code>log_history</code>, <code>read_history</code>, <code>dismiss_failure</code>; <code>timeoff</code>, <code>set_paused</code></td><td>infra <code>store/*</code>; domain <code>history.rs</code>, <code>timeoff.rs</code></td></tr>
-<tr><td><code>save_session</code>, <code>_acquire_session_lock</code></td><td>infra <code>store/session_file.rs</code>, <code>store/lock.rs</code></td></tr>
-<tr><td><code>license.py</code></td><td>domain <code>license.rs</code>; infra <code>store/license_file.rs</code>, <code>os/machine_id.rs</code>; app <code>license.rs</code></td></tr>
-<tr><td><code>session_health</code>, <code>get_status</code>, <code>classify_session_page</code></td><td>domain <code>attendance.rs</code>; app <code>status.rs</code></td></tr>
-<tr><td><code>ocr_captcha</code>, <code>submit_credentials</code>, <code>interactive_login</code>, <code>attempt_relogin</code>, OTP, <code>keka_setup.py</code></td><td>infra <code>browser/signin.rs</code>, <code>browser/ocr.rs</code>; app <code>auth.rs</code></td></tr>
-<tr><td><code>install_chromium</code>, <code>launch_chromium</code>, <code>chromium_installed</code></td><td>infra <code>browser/cft.rs</code></td></tr>
-<tr><td><code>run_punch</code>, <code>scheduled_punch_window</code>, <code>wait_for_network</code></td><td>app <code>punch/gates.rs</code>, <code>punch/retry.rs</code>; domain <code>punch.rs</code></td></tr>
-<tr><td><code>_punch_once</code>, <code>click_punch</code>, <code>_click</code>, <code>wait_for_attendance_ready</code></td><td>app <code>punch/attempt.rs</code> through the API; the clicking is dropped</td></tr>
-<tr><td><code>keka_check.py</code>, <code>unclosed_workday</code></td><td>app <code>watchdog.rs</code></td></tr>
-<tr><td><code>install_schedule_*</code>, <code>install_autostart</code>; <code>notify</code>; <code>check_for_update</code></td><td>infra <code>os/scheduler/*</code>, <code>os/notifier.rs</code>, <code>update.rs</code></td></tr>
+<tr><td><code>log_history</code>, <code>read_history</code>, <code>dismiss_failure</code>; <code>timeoff</code>, <code>set_paused</code></td><td>infra <code>store.rs</code>, <code>store/history_file.rs</code>, <code>store/time_off_file.rs</code>; domain <code>history.rs</code>, <code>time_off.rs</code></td></tr>
+<tr><td><code>save_session</code>, <code>_acquire_session_lock</code></td><td>infra <code>store/session_file.rs</code>, <code>store/lock.rs</code> (std <code>File::try_lock</code>)</td></tr>
+<tr><td><code>license.py</code></td><td>domain <code>license.rs</code>; infra <code>store.rs</code>, <code>os/machine_id.rs</code></td></tr>
+<tr><td><code>session_health</code>, <code>get_status</code>, <code>classify_session_page</code></td><td>domain <code>attendance.rs</code>; window <code>ui/state.rs</code>, <code>ui/bridge.rs</code></td></tr>
+<tr><td><code>interactive_login</code>, <code>attempt_relogin</code>, <code>keka_setup.py</code></td><td>infra <code>browser/signin.rs</code> (OAuth window); app <code>auth.rs</code> (refresh). <code>ocr_captcha</code>, <code>submit_credentials</code> and the OTP prompt are dropped</td></tr>
+<tr><td><code>install_chromium</code>, <code>launch_chromium</code>, <code>chromium_installed</code></td><td>infra <code>browser/chrome_for_testing.rs</code></td></tr>
+<tr><td><code>run_punch</code>, <code>scheduled_punch_window</code>, <code>wait_for_network</code></td><td>app <code>punch.rs</code>; domain <code>punch.rs</code>; infra <code>keka/client.rs</code></td></tr>
+<tr><td><code>_punch_once</code>, <code>click_punch</code>, <code>wait_for_attendance_ready</code></td><td>app <code>punch.rs</code> through the API; the clicking is dropped</td></tr>
+<tr><td><code>keka_check.py</code>, <code>unclosed_workday</code></td><td>app <code>watchdog.rs</code>; domain <code>stats.rs</code></td></tr>
+<tr><td><code>install_schedule_*</code>, <code>install_autostart</code>; <code>notify</code></td><td>infra <code>os/scheduler/*</code>, <code>os.rs</code>; app <code>schedule.rs</code></td></tr>
 <tr><td><code>attendance_stats</code>, <code>history_to_csv</code></td><td>domain <code>stats.rs</code></td></tr>
-<tr><td><code>keka_ui.py</code>: CLI, <code>Backend</code>, <code>Api</code>, <code>_serve_http</code></td><td>bin <code>main.rs</code>, <code>cli.rs</code>, <code>ui/bridge.rs</code>, <code>server/</code>; app <code>status.rs</code>, <code>settings.rs</code></td></tr>
-<tr><td><code>ui/index.html</code> (window)</td><td>bin <code>ui/views/</code>, <code>ui/widgets/</code>; the file stays for the phone</td></tr>
-<tr><td><code>keka_doctor.py</code></td><td>Not in 2.0; its checks show in the window's status</td></tr>
+<tr><td><code>keka_ui.py</code>: CLI, <code>Backend</code>, <code>Api</code></td><td>bin <code>main.rs</code>, <code>cli.rs</code>, <code>wiring.rs</code>, <code>ui/bridge.rs</code></td></tr>
+<tr><td><code>ui/index.html</code> (window); <code>_serve_http</code></td><td>bin <code>ui/views/</code>, <code>ui/widgets/</code>; the phone server waits for Phase 8</td></tr>
+<tr><td><code>keka_doctor.py</code>, <code>check_for_update</code></td><td>Not in 2.0 yet</td></tr>
 </tbody></table>
 
-<h3 id="s14">14. Threads and async</h3>
-<p class="lead">The core is async on tokio. A timer run is one short-lived thread; the window runs tokio beside Rune's UI thread and talks to it through a channel.</p>
+<h3 id="s15">15. Threads and async</h3>
+<p class="lead">The core is async on tokio. A timer run is one short-lived thread; the window runs tokio beside Rune's UI thread and talks to it through commands and state updates.</p>
 <figure>
 <div class="dia" data-src="c2_threads.draw.json"></div>
 <figcaption>Figure C2 — Timer runs block on one current-thread runtime; the window keeps tokio and Rune apart.</figcaption>
 </figure>
-<p>UI handlers never wait on the network: they send a command to the <code>keka-app</code> services in the runtime, and the result comes back as new state through a Rune <code>AppHandle</code> wake. Rune's own <code>task::spawn</code> is kept for UI-local work. Logs go through <code>tracing</code>, never with tokens or request bodies.</p>
+<p>UI handlers never wait on the network: they send a <code>Command</code> to the bridge on the multi-thread runtime, and the result comes back as new state through the Rune <code>AppHandle</code>. Long commands (refresh, Chrome download, sign-in, punch, schedule install) don't block the short ones. Logs go through <code>tracing</code>, never with tokens or request bodies.</p>
 
-<h3 id="s15">15. Rune desktop UI</h3>
-<p class="lead">The window rebuilds 1.0's screens in Rune and adds a tray. Every screen is tested headless in <code>cargo test</code>.</p>
+<h3 id="s16">16. Rune desktop UI</h3>
+<p class="lead">The window rebuilds 1.0's screens in Rune and adds a tray. Every screen has a headless test and a PNG snapshot, light and dark.</p>
 <figure>
 <div class="dia" data-src="c3_screens.draw.json"></div>
-<figcaption>Figure C3 — Screens in the order the app gates them, then the main view, settings and tray.</figcaption>
+<figcaption>Figure C3 — Screens in the order <code>gates.rs</code> picks them, then settings and the tray.</figcaption>
 </figure>
 <table>
 <thead><tr><th style="width:40mm">Rune feature</th><th>Used for</th></tr></thead>
 <tbody>
-<tr><td><code>App::single_instance</code></td><td>One window; a second launch focuses it (replaces <code>instance.sock</code>)</td></tr>
-<tr><td><code>App::tray</code></td><td>Menu-bar item on macOS (the Swift client's role), tray elsewhere</td></tr>
-<tr><td><code>rune::login_item</code></td><td>Launch at login</td></tr>
-<tr><td><code>App::headless_runtime</code>, <code>--snap</code></td><td>Click-and-assert tests and PNG snapshots in CI</td></tr>
+<tr><td><code>rune::single_instance</code></td><td>One window; a second launch focuses it (replaces <code>instance.sock</code>)</td></tr>
+<tr><td><code>App::tray</code></td><td>Menu-bar item on macOS (the Swift client's role), tray elsewhere. Closing the window hides it only when a tray icon is shown; with no tray host, close quits</td></tr>
+<tr><td>Launch at login</td><td>Not <code>rune::login_item</code>: the same autostart files and registry value as 1.0.24, whose entry names differ from Rune's and would break upgrade and rollback</td></tr>
+<tr><td>Start-up repair</td><td>1.0.24's <code>ensure_watchdog_schedule</code> rule: when onboarded with both times saved, the punch jobs installed and the check job missing, reinstall the schedule (release builds only)</td></tr>
+<tr><td><code>headless_runtime</code>, scenes</td><td>Click-and-assert tests and one snapshot per screen, light and dark</td></tr>
 <tr><td>CPU painter fallback</td><td>Windows on Linux without a Vulkan driver</td></tr>
 </tbody></table>
+<figure>
+<div class="two"><img src="../diagrams/c5_onboarding-sign-in-light.png" alt="Onboarding sign-in step" style="width:100%;border:1px solid #d0d7de"><img src="../diagrams/c5_main-light.png" alt="Main view" style="width:100%;border:1px solid #d0d7de"></div>
+<figcaption>Figure C4 — Two of the snapshots in <code>tests/snapshots/</code>: the onboarding sign-in step with its one button, and the main view (fixed sample data).</figcaption>
+</figure>
 
-<h3 id="s16">16. Phone server</h3>
-<p class="lead">The phone keeps 1.0's page: the Rust server serves the same <code>ui/index.html</code> and fetch shim, so the page is not rewritten.</p>
+<h3 id="s17">17. Phone server</h3>
+<p class="lead">On hold since 11 Dec: 2.0 may cut over without the phone remote. Until Phase 8 is done, the phone QR setting is hidden and <code>remote_token</code> is left untouched for a rollback to 1.0.24.</p>
 <table>
-<thead><tr><th style="width:44mm">Route</th><th>Does</th></tr></thead>
+<thead><tr><th style="width:44mm">When built</th><th>Plan</th></tr></thead>
 <tbody>
-<tr><td><code>GET /</code></td><td>Page with the shim; sets the <code>kt</code> cookie (now <code>HttpOnly</code>)</td></tr>
-<tr><td><code>GET /api/state</code>, <code>/events</code></td><td>State snapshot; server-sent events, ping every 15 s</td></tr>
-<tr><td><code>POST /api/&lt;op&gt;</code></td><td>Punch, OTP, credentials, schedule, time off, pause, license, export</td></tr>
+<tr><td>Server</td><td><code>axum</code> on <code>0.0.0.0:${KEKA_REMOTE_PORT:-8377}</code>, serving the existing <code>ui/index.html</code> and fetch shim unchanged</td></tr>
+<tr><td>Routes</td><td><code>GET /</code>, <code>/api/state</code>, <code>/events</code> (SSE ping every 15 s), <code>POST /api/&lt;op&gt;</code>; LAN or Tailscale address and QR</td></tr>
+<tr><td>Fixed while porting</td><td>Constant-time token check, <code>HttpOnly</code> on the <code>kt</code> cookie, the license decision applied to the routes</td></tr>
 </tbody></table>
-<div class="note"><b>Two UIs.</b> The phone page (HTML) and the window (Rune) show the same state but are maintained separately. The token check becomes constant-time while porting.</div>
+<div class="note"><b>Two UIs.</b> Once built, the phone page (HTML) and the window (Rune) show the same state but are maintained separately. The phone shows "Sign in on the computer": only the window starts a sign-in.</div>
 
-<h3 id="s17">17. Coding standards</h3>
-<p class="lead">The code follows the official Rust style, the Rust API Guidelines and Clippy, and CI fails on any warning. Sources were read on 11 Dec 2026; they are listed under the table.</p>
+<h3 id="s18">18. Coding standards</h3>
+<p class="lead">The code follows the official Rust style, the Rust API Guidelines and Clippy, plus four team rules (bold below); CI fails on any warning.</p>
 <table>
-<thead><tr><th style="width:28mm">Area</th><th>Rule</th><th style="width:30mm">Source</th></tr></thead>
+<thead><tr><th style="width:26mm">Area</th><th>Rule</th><th style="width:30mm">Source</th></tr></thead>
 <tbody>
-<tr><td>Formatting</td><td>rustfmt defaults: 4 spaces, 100 columns, trailing commas in multi-line lists. <code>rustfmt.toml</code> holds only <code>style_edition = "2024"</code>, because plain <code>rustfmt</code> and some editors otherwise format with the 2015 style. CI runs <code>cargo fmt --all --check</code></td><td>Style Guide; RFC 2436, RFC 3338</td></tr>
-<tr><td>Module files</td><td><code>name.rs</code> beside a <code>name/</code> folder, never <code>mod.rs</code>; Clippy's <code>mod_module_files</code> (which bans <code>mod.rs</code>) enforces it</td><td>Rust Book ch. 7; Clippy</td></tr>
-<tr><td>Naming</td><td>Crates <code>keka-app</code> in Cargo, <code>keka_app</code> in code; types and traits <code>UpperCamelCase</code> (<code>PunchService</code>, <code>SessionRepo</code>); functions and modules <code>snake_case</code>; constants <code>PUNCH_RETRIES</code></td><td>C-CASE</td></tr>
-<tr><td>Methods</td><td>Getters without <code>get_</code> (<code>tokens.expires_at()</code>); conversions <code>as_</code> cheap borrow, <code>to_</code> costly, <code>into_</code> consuming (<code>dto.into_domain()</code>); error names verb–object–<code>Error</code> (<code>ParseClockTimeError</code>)</td><td>C-GETTER, C-CONV, C-WORD-ORDER</td></tr>
-<tr><td>Types</td><td>Newtypes for values that must not mix: <code>AccessToken</code>, <code>MachineId</code>, <code>ClockTime</code>, <code>TenantUrl</code>; enums instead of <code>bool</code> arguments (<code>PunchAction::In</code>, not <code>is_in: bool</code>)</td><td>C-NEWTYPE, C-CUSTOM-TYPE</td></tr>
-<tr><td>Errors</td><td>One <code>thiserror</code> enum per crate (<code>DomainError</code>, <code>AppError</code>, <code>ApiError</code>, <code>StoreError</code>), each <code>Error + Send + Sync</code>; <code>anyhow</code> only in the binary; no <code>unwrap</code> / <code>expect</code> outside tests</td><td>C-GOOD-ERR</td></tr>
-<tr><td>Traits</td><td>Every public type implements <code>Debug</code>; value types derive <code>Clone</code>, <code>PartialEq</code>, <code>Eq</code> (and <code>Copy</code>, <code>Hash</code> when small); serde only on stored or sent types. Token types get a hand-written <code>Debug</code> that prints <code>AccessToken(***)</code></td><td>C-COMMON-TRAITS, C-DEBUG, C-SERDE</td></tr>
-<tr><td>Docs</td><td>Crate docs in each <code>lib.rs</code>; every public fallible function has <code># Errors</code>, a panicking one <code># Panics</code></td><td>C-CRATE-DOC, C-FAILURE</td></tr>
-<tr><td>Lints</td><td>Set once in the root <code>[workspace.lints]</code>; every crate has <code>lints.workspace = true</code>. Restriction lints are picked one by one: Clippy warns against enabling the whole group. <code>clippy.toml</code> sets <code>msrv</code> and lets tests use <code>unwrap</code> / <code>expect</code></td><td>Clippy book, Cargo manifest</td></tr>
-<tr><td>CI gate</td><td><code>CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features</code> (Cargo 1.97+), <code>cargo fmt --all --check</code>, <code>cargo test --workspace</code></td><td>Clippy book, usage</td></tr>
+<tr><td>Formatting</td><td>rustfmt defaults (4 spaces, 100 columns); <code>rustfmt.toml</code> holds only <code>style_edition = "2024"</code>; CI runs <code>cargo fmt --all --check</code></td><td>Style Guide; RFC 2436, RFC 3338</td></tr>
+<tr><td>Module files</td><td><code>name.rs</code> beside a <code>name/</code> folder, never <code>mod.rs</code>; Clippy <code>mod_module_files</code> enforces it</td><td>Rust Book ch. 7; Clippy</td></tr>
+<tr><td>Naming</td><td><code>UpperCamelCase</code> types and traits, <code>snake_case</code> functions and modules, <code>SCREAMING_SNAKE</code> constants; crates <code>keka-app</code> / <code>keka_app</code></td><td>C-CASE</td></tr>
+<tr><td><b>Readable names</b></td><td>Functions are verb phrases saying what they do (<code>read_history</code>, <code>acquire_session_lock</code>); no <code>process</code> / <code>handle</code> / <code>helper</code>. Full-word variables (<code>license_key</code>), units in names (<code>expires_at_ms</code>), booleans as questions (<code>is_expired</code>); tests named for the behaviour they check</td><td>Team rule; Clippy <code>min_ident_chars</code>, <code>many_single_char_names</code></td></tr>
+<tr><td><b>Idiomatic Rust</b></td><td>Match 1.0's behaviour on real data, not Python's implementation. Use std and the chosen crates (<code>split_once</code>, <code>serde_json</code>, <code>chrono</code>, <code>File::try_lock</code>) instead of re-creating Python helpers</td><td>Team rule</td></tr>
+<tr><td>Methods, types</td><td>No <code>get_</code> getters; <code>as_</code>/<code>to_</code>/<code>into_</code> conversions; newtypes (<code>AccessToken</code>, <code>MachineId</code>); enums instead of <code>bool</code> arguments (<code>PunchAction</code>, <code>RefreshPolicy</code>)</td><td>C-GETTER, C-CONV, C-NEWTYPE</td></tr>
+<tr><td>Errors</td><td>One <code>thiserror</code> enum per crate, <code>Error + Send + Sync</code>; <code>anyhow</code> only in the binary; no <code>unwrap</code> / <code>expect</code> outside tests</td><td>C-GOOD-ERR</td></tr>
+<tr><td>Traits</td><td><code>Debug</code> on every public type; tokens get a redacted hand-written <code>Debug</code>; serde only on stored or sent types</td><td>C-COMMON-TRAITS, C-DEBUG</td></tr>
+<tr><td><b>Comments</b></td><td>No redundant or directional comments: none that restates the code, points to a phase or later work, or is a to-do. A comment says <i>why</i> where the code alone would mislead (a Keka or 1.0.24 quirk, a security reason). One crate paragraph per <code>lib.rs</code>; forced-doc lints are off</td><td>Team rule; C-CRATE-DOC</td></tr>
+<tr><td><b>Lean tests</b></td><td>One test per behaviour. A new case extends its neighbour (a table row, an assertion, a fixture variant). No tests for constants, defaults, library behaviour or log wording. Always tested: anything that can lose data or change schedules, contract outputs, security boundaries</td><td>Team rule (<code>lean-tests</code>)</td></tr>
+<tr><td>CI gate</td><td><code>CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features</code>, <code>cargo fmt --all --check</code>, <code>cargo test --workspace</code> on Linux, macOS and Windows</td><td>Clippy book</td></tr>
 </tbody></table>
-<pre><code># Cargo.toml (workspace root)                         # clippy.toml
-[workspace.lints.rust]                                msrv = "1.99"
-unsafe_code = "forbid"                                allow-unwrap-in-tests = true
-missing_docs = "warn"                                 allow-expect-in-tests = true
-
-[workspace.lints.clippy]
-pedantic = { level = "warn", priority = -1 }    # opt-in group, below the picks
+<pre><code># Cargo.toml (workspace root)                     # clippy.toml
+[workspace.lints.rust]                            allow-unwrap-in-tests = true
+unsafe_code = "forbid"                            allow-expect-in-tests = true
+                                                  allowed-idents-below-min-chars =
+[workspace.lints.clippy]                            ["i", "j", "x", "y", "..", "_"]
+pedantic = { level = "warn", priority = -1 }
 unwrap_used = "deny"       expect_used = "deny"
 print_stdout = "deny"      dbg_macro = "deny"     todo = "deny"
-mod_module_files = "deny"  # bans mod.rs</code></pre>
-<p>The CLI's own output (<code>--version</code>, <code>--machine-id</code>) is the one place that prints, with <code>#[allow(clippy::print_stdout, reason = "CLI output")]</code>. Sources: doc.rust-lang.org/style-guide; rust-lang.github.io/api-guidelines; RFC 2436 and RFC 3338 at rust-lang.github.io/rfcs; doc.rust-lang.org/clippy (lints, configuration, usage); Clippy's <code>module_style.rs</code>.</p>
+mod_module_files = "deny"  min_ident_chars = "deny"  many_single_char_names = "deny"
+missing_errors_doc = "allow"  missing_panics_doc = "allow"   # no forced boilerplate docs</code></pre>
+<p>The CLI's own output (<code>--app-path</code>, <code>--machine-id</code>) is the one place that prints, with <code>#[allow(clippy::print_stdout, reason = "CLI output")]</code>.</p>
 
 <h2>Part D — Operations</h2>
-<h3 id="s18">18. Processes and when they run</h3>
-<p class="lead">2.0 runs on the user's own computer: short CLI runs from OS timers, and the window while it is open. Chrome runs only for a sign-in. 2.0 is not built yet; the times below are 1.0.24's defaults, which 2.0 keeps.</p>
+<h3 id="s19">19. Processes and when they run</h3>
+<p class="lead">2.0 runs on the user's own computer: short CLI runs from OS timers, and the window while it is open. Chrome runs only while the user signs in. The times below are 1.0.24's defaults, which 2.0 keeps.</p>
 <figure>
 <div class="dia" data-src="d1_day.draw.json"></div>
-<figcaption>Figure D1 — A weekday with the default times: two punch windows, the 6-hourly check, Chrome only on sign-in, the window while open.</figcaption>
+<figcaption>Figure D1 — A weekday with the default times: two punch windows (each with a shadow run until cutover), the 6-hourly check, Chrome only on sign-in, the window while open.</figcaption>
 </figure>
 <table>
-<thead><tr><th style="width:52mm">Process</th><th>Started by</th><th style="width:44mm">Exits</th></tr></thead>
+<thead><tr><th style="width:56mm">Process</th><th>Started by</th><th style="width:48mm">Ends with</th></tr></thead>
 <tbody>
-<tr><td><code>auto-keka --punch in|out --scheduled</code></td><td>systemd timer, launchd agent or scheduled task, Mon–Fri</td><td>0 done or skipped; 1 failed; 2 needs the user</td></tr>
-<tr><td><code>auto-keka --check</code></td><td>Timer every 6 h</td><td>0</td></tr>
-<tr><td><code>auto-keka</code> (window)</td><td>The user, or launch at login</td><td>On quit</td></tr>
-<tr><td>Chrome for Testing</td><td><code>browser</code> module, only for sign-in</td><td>Closed after export</td></tr>
-<tr><td><code>tesseract</code></td><td>Captcha step, once per try</td><td>Text on stdout</td></tr>
+<tr><td><code>auto-keka --punch in|out --scheduled</code></td><td>systemd user timer (<code>Persistent=true</code>, lingering; cron when no user manager), launchd agent or scheduled task, Mon–Fri</td><td>0 punched or skipped; 1 failed; 2 needs the user</td></tr>
+<tr><td><code>auto-keka --check</code></td><td>Every 6 h (<code>0 */6 * * *</code>, <code>/SC HOURLY /MO 6</code>)</td><td>0, even when it asks for a sign-in (the notification is the signal)</td></tr>
+<tr><td><code>… --scheduled --shadow</code></td><td>Shadow timers on this machine only, until cutover</td><td>One line in <code>shadow.jsonl</code></td></tr>
+<tr><td><code>auto-keka</code> (window)</td><td>The user, or the autostart entry at login</td><td>Quit (close hides it when a tray is shown)</td></tr>
+<tr><td>Chrome for Testing</td><td>"Sign in with Keka" in the window</td><td>Closed after export, after 10 min, or by the user</td></tr>
 </tbody></table>
 
-<h3 id="s19">19. Limits</h3>
-<p class="lead">Every limit 2.0 keeps from 1.0.24, and the new ones it adds. Values from <code>keka_common.py</code> on <code>main</code> @ <code>b216177</code> unless marked new.</p>
+<h3 id="s20">20. Measured runs</h3>
+<p class="lead">On this laptop on 11 Dec, 1.0.24's page punches took 9–40 s, and 20 minutes on the morning its session had expired. 2.0 reads Keka and decides in 0.62 s, and starts in 0.02 s against 1.0.24's 0.70 s.</p>
+<figure>
+<div class="dia" data-src="d2_speed.draw.json"></div>
+<figcaption>Figure D2 — Measured on this laptop, 11 Dec 2026 (the machine both versions and the shadow run use), on a 0–40 s scale.</figcaption>
+</figure>
 <table>
-<thead><tr><th style="width:54mm">Limit</th><th style="width:30mm">Value</th><th>When it is reached</th></tr></thead>
+<thead><tr><th style="width:52mm">Run</th><th style="width:44mm">1.0.24</th><th>2.0</th></tr></thead>
 <tbody>
-<tr><td>Punch attempts</td><td>9, 15 min apart</td><td>Gives up after 2 h; clock-in also stops at the out time</td></tr>
-<tr><td>Confirm a punch</td><td>30 s</td><td>Attempt fails, retry loop takes over</td></tr>
-<tr><td>Network wait (scheduled)</td><td>120 s</td><td>Attempt fails with exit 1</td></tr>
-<tr><td>Token freshness (new)</td><td>10 min left</td><td>Refreshed before use</td></tr>
-<tr><td>Captcha tries</td><td>12</td><td>Sign-in fails, exit 1</td></tr>
-<tr><td>OTP tries</td><td>3</td><td>Sign-in fails</td></tr>
-<tr><td><code>session.lock</code> wait</td><td>120 s punch, 60 s sign-in</td><td>Goes on without the lock and doesn't save</td></tr>
-<tr><td>Device-pass warning</td><td>3 days left</td><td>Watchdog asks for a sign-in</td></tr>
-<tr><td>State refresh (window)</td><td>900 s; 429 doubles up to 1 h</td><td>Backs off</td></tr>
-<tr><td>Phone server</td><td>port 8377</td><td>Tries the next 10 ports</td></tr>
-<tr><td><code>auto-keka.log</code></td><td>1 MB × 3</td><td>Rotates</td></tr>
+<tr><td>Scheduled punch, valid session</td><td>9–40 s</td><td>0.62 s to read <code>getcurrentdate</code> + <code>summary</code> and decide</td></tr>
+<tr><td>Expired session (11 Dec clock-in)</td><td>20 min: page never rendered for 2 × 120 s, then a captcha re-login</td><td>A token refresh before the read (not measured)</td></tr>
+<tr><td>Start-up</td><td>0.70 s</td><td>0.02 s</td></tr>
+</tbody></table>
+<div class="warn"><b>Not yet measured:</b> a real 2.0 punch. It adds the <code>webclockin</code> POST and the confirm poll (every 5 s, up to 30 s), and can be timed only after U1.</div>
+
+<h3 id="s21">21. Limits</h3>
+<p class="lead">Every limit in the 2.0 code, with the constant that sets it. The punch, catch-up and reminder timings match 1.0.24; the token, lock, sign-in and shadow limits are new.</p>
+<table>
+<thead><tr><th style="width:48mm">Limit</th><th style="width:44mm">Value (constant)</th><th>When it is reached</th></tr></thead>
+<tbody>
+<tr><td>Punch attempts</td><td>9 tries, 15 min apart (<code>PUNCH_RETRIES = 8</code>)</td><td>Gives up after 2 h; a clock-in retry also stops before the out time</td></tr>
+<tr><td>Catch-up</td><td>2 min late (<code>CATCH_UP_AFTER</code>)</td><td>The run logs "Catching up missed auto clock-…"</td></tr>
+<tr><td>Confirm a punch</td><td>30 s, polled every 5 s</td><td><code>PunchUnconfirmed</code>, the retry loop takes over</td></tr>
+<tr><td>Network wait (scheduled)</td><td>2 min, every 5 s; request timeout 30 s</td><td><code>NoNetwork</code>, exit 1</td></tr>
+<tr><td>Token freshness</td><td>10 min left (<code>REFRESH_MARGIN_MS</code>)</td><td>Refreshed before use</td></tr>
+<tr><td>Forced refresh on a 401</td><td>Once per run</td><td><code>NeedsSignIn</code>, exit 2</td></tr>
+<tr><td><code>session.lock</code> wait</td><td>2 min, retried every 1.5 s</td><td><code>SessionLockBusy</code>, exit 1; nothing goes on without the lock</td></tr>
+<tr><td>Saving a refreshed session</td><td>3 retries, 333 ms apart</td><td><code>SaveSession</code>, exit 2 (the old token is spent)</td></tr>
+<tr><td>Sign-in window</td><td>10 min, localStorage read every 1 s</td><td>Sign-in fails; the window shows it</td></tr>
+<tr><td>Shadow run on a 401</td><td>Re-read every 60 s, up to 45 min</td><td>Records <code>unreadable</code></td></tr>
+<tr><td>Missing clock-out reminder</td><td>3 days back, once a day</td><td>No reminder for older days</td></tr>
+<tr><td>Device-pass warning</td><td>3 of 14 days left</td><td>The window marks it low</td></tr>
+<tr><td>Chrome download</td><td>connect 30 s, read 60 s</td><td>Setup screen shows the error</td></tr>
+<tr><td>Scheduler commands</td><td>30 s each</td><td><code>InstallSchedule</code> error</td></tr>
+<tr><td><code>auto-keka.log</code></td><td>1 MB, <code>.1</code>–<code>.3</code> kept</td><td>Rotated by renames at the start of a run</td></tr>
 </tbody></table>
 
-<h3 id="s20">20. What is kept and for how long</h3>
-<p class="lead">All data stays on the user's computer; tokens and the password only ever go to Keka's own hosts.</p>
+<h3 id="s22">22. What is kept and for how long</h3>
+<p class="lead">All data stays on the user's computer; tokens only ever go to Keka's own hosts. 2.0 stores no password.</p>
 <table>
-<thead><tr><th style="width:44mm">What</th><th style="width:48mm">Where</th><th>How long, and what removes it</th></tr></thead>
+<thead><tr><th style="width:40mm">What</th><th style="width:50mm">Where</th><th>How long, and what removes it</th></tr></thead>
 <tbody>
-<tr><td>Access token</td><td><code>session.json</code></td><td>Had ~17 h left when read (9 Dec); refreshed before use</td></tr>
-<tr><td>Refresh token</td><td><code>session.json</code></td><td>Unknown until U2; rotated on each refresh</td></tr>
-<tr><td>Device-pass cookie</td><td><code>session.json</code></td><td>About 14 days (1.0's comments); renewed by an OTP sign-in</td></tr>
-<tr><td>Password, email, tenant</td><td><code>.env</code> (0600)</td><td>Until changed in settings; never logged</td></tr>
-<tr><td>Punch history</td><td><code>logs/history.jsonl</code></td><td>Kept; only the last 200 lines are read</td></tr>
-<tr><td>Shadow decisions</td><td><code>logs/shadow.jsonl</code></td><td>Phases 3–11; removed at cutover</td></tr>
-<tr><td>Chrome for Testing</td><td>Private <code>ms-playwright</code> folder</td><td>Until a new pinned version replaces it</td></tr>
-<tr><td>Logs</td><td><code>logs/*.log</code></td><td><code>auto-keka.log</code> rotates at 1 MB × 3; no tokens or bodies</td></tr>
+<tr><td>Access token</td><td><code>session.json</code>, tenant localStorage</td><td>24 h (<code>expires_in: 86400</code>); refreshed when 10 min or less are left</td></tr>
+<tr><td>Refresh token</td><td><code>session.json</code></td><td>Replaced on every refresh; the old one is never reused. Unused lifetime unknown: the shadow log records each refresh</td></tr>
+<tr><td><code>id_token</code>, <code>expires_at</code>, <code>*_stored_at</code></td><td><code>session.json</code></td><td>Epoch ms; rewritten with each refresh</td></tr>
+<tr><td>Device-pass cookie</td><td><code>session.json</code></td><td>About 14 days; renewed by a sign-in</td></tr>
+<tr><td>Tenant, email, schedule</td><td><code>.env</code> (0600)</td><td>Until changed in settings. 2.0 never writes <code>KEKA_PASSWORD</code>; an existing value is left for 1.0.24 after a rollback</td></tr>
+<tr><td>Punch history</td><td><code>logs/history.jsonl</code></td><td>Kept; the window reads the last 200 lines</td></tr>
+<tr><td>Shadow decisions</td><td><code>logs/shadow.jsonl</code></td><td>Phases 3–11; a local clean-up at cutover</td></tr>
+<tr><td>Chrome for Testing</td><td><code>ms-playwright/cft-159.0.8154.59</code></td><td>Until a new pinned version replaces it</td></tr>
+<tr><td>Sign-in profile</td><td>Temporary folder</td><td>Deleted after each sign-in</td></tr>
+<tr><td>Logs</td><td><code>logs/auto-keka.log</code>, <code>keka_punch_{in,out}.log</code>, <code>keka_reauth.log</code></td><td><code>auto-keka.log</code> rotates at 1 MB × 3. Never tokens or bodies: <code>chromiumoxide</code> is capped at ERROR (its debug output carries CDP results), other crates at WARN, and <code>RUST_LOG</code> can raise only Auto-Keka's own crates</td></tr>
 </tbody></table>
 
-<h3 id="s21">21. Libraries</h3>
-<p class="lead">Every crate 2.0 depends on at run time. Versions are the latest stable on crates.io on 11 Dec 2026; Phase 1 fixes them in <code>Cargo.lock</code>. All licences are permissive (MIT, Apache-2.0 or BSD-3-Clause), so they allow selling the binary; each release ships a notices file listing them.</p>
+<h3 id="s23">23. Libraries</h3>
+<p class="lead">Every crate 2.0 depends on at run time, at the versions in <code>Cargo.lock</code>. TLS is rustls with <code>ring</code>, not aws-lc, so there is no C or NASM build. No <code>fd-lock</code>, <code>dirs</code> or <code>file-rotate</code>: std's <code>File::try_lock</code> does the lock, <code>dirs</code> ignores an <code>%APPDATA%</code> override, and rotation is a few renames.</p>
 <table>
-<thead><tr><th style="width:34mm">Library</th><th style="width:17mm">Version</th><th style="width:24mm">Licence</th><th style="width:22mm">Crate</th><th>For</th></tr></thead>
+<thead><tr><th style="width:40mm">Library</th><th style="width:22mm">Version</th><th style="width:24mm">Crate</th><th>For</th></tr></thead>
 <tbody>
-<tr><td><code>tokio</code></td><td>1.54.1</td><td>MIT</td><td>app, infra, bin</td><td>Async runtime: current-thread for timer runs, multi-thread for the window</td></tr>
-<tr><td><code>reqwest</code></td><td>0.13.5</td><td>MIT / Apache</td><td>infra</td><td>HTTPS to Keka and <code>/connect/token</code>; rustls TLS, JSON, no OpenSSL</td></tr>
-<tr><td><code>serde</code>, <code>serde_json</code></td><td>1.0.230, 1.0.157</td><td>MIT / Apache</td><td>domain, infra</td><td>API types, <code>session.json</code>, history, time off, state JSON</td></tr>
-<tr><td><code>thiserror</code></td><td>2.0.21</td><td>MIT / Apache</td><td>domain, app, infra</td><td>Typed errors (<code>ApiError</code>, <code>AuthError</code>)</td></tr>
-<tr><td><code>anyhow</code></td><td>1.0.105</td><td>MIT / Apache</td><td>bin</td><td>Error context at the top level</td></tr>
-<tr><td><code>chromiumoxide</code> or <code>headless_chrome</code></td><td>0.9.1 / 1.0.22</td><td>MIT / Apache; MIT</td><td>infra</td><td>CDP sign-in; the Phase 0 spike picks one</td></tr>
-<tr><td><code>image</code></td><td>0.25.10</td><td>MIT / Apache</td><td>infra</td><td>Captcha: decode PNG, threshold 230, 4× nearest scale (PNG feature only)</td></tr>
-<tr><td><code>ed25519-dalek</code></td><td>3.0.0</td><td>BSD-3</td><td>domain</td><td>License signature check</td></tr>
-<tr><td><code>sha2</code>, <code>base64</code></td><td>0.11.3, 0.23.1</td><td>MIT / Apache</td><td>domain</td><td><code>machine_id</code> hash; key and JWT decoding</td></tr>
-<tr><td><code>windows-registry</code></td><td>0.101.0</td><td>MIT / Apache</td><td>infra (Windows)</td><td>Read <code>MachineGuid</code></td></tr>
-<tr><td><code>fd-lock</code></td><td>4.0.4</td><td>MIT / Apache</td><td>infra</td><td><code>session.lock</code> across processes</td></tr>
-<tr><td><code>dirs</code></td><td>7.0.0</td><td>MIT / Apache</td><td>infra</td><td>Per-OS data and local-data folders</td></tr>
-<tr><td><code>chrono</code></td><td>0.4.46</td><td>MIT / Apache</td><td>domain, app, infra</td><td>Local time, windows, catch-up, history timestamps</td></tr>
-<tr><td><code>url</code></td><td>2.5.9</td><td>MIT / Apache</td><td>domain, infra</td><td>Tenant and API URLs</td></tr>
-<tr><td><code>tracing</code>, <code>tracing-subscriber</code></td><td>0.1.44, 0.3.23</td><td>MIT</td><td>app, infra, bin</td><td>Logs, with tokens and bodies never recorded</td></tr>
-<tr><td><code>file-rotate</code></td><td>0.9.0</td><td>MIT</td><td>bin</td><td><code>auto-keka.log</code> at 1 MB × 3</td></tr>
-<tr><td><code>notify-rust</code></td><td>4.19.0</td><td>MIT / Apache</td><td>infra</td><td>Notifications from timer runs, without a window</td></tr>
-<tr><td><code>clap</code></td><td>4.6.10</td><td>MIT / Apache</td><td>bin</td><td>The contract CLI (derive)</td></tr>
-<tr><td><code>axum</code></td><td>0.8.9</td><td>MIT</td><td>bin</td><td>Phone server, server-sent events</td></tr>
-<tr><td><code>futures</code>, <code>tokio-stream</code></td><td>0.3.34, 0.1.19</td><td>MIT / Apache; MIT</td><td>bin</td><td>Event streams for <code>/events</code> and the UI bridge</td></tr>
-<tr><td><code>rand</code>, <code>subtle</code></td><td>0.10.5, 2.6.1</td><td>MIT / Apache; BSD-3</td><td>bin</td><td>New <code>remote_token</code>; constant-time token check</td></tr>
-<tr><td><code>qrcode</code></td><td>0.15.0</td><td>MIT / Apache</td><td>bin</td><td>Phone link QR, drawn in Rune</td></tr>
-<tr><td><code>rune</code></td><td>git <code>bf4d064</code></td><td>MIT</td><td>bin</td><td>Window, tray, single instance, launch at login, headless UI tests</td></tr>
+<tr><td><code>tokio</code></td><td>1.54.1</td><td>app, infra, bin</td><td>Async runtime: current-thread for timer runs, multi-thread for the window</td></tr>
+<tr><td><code>reqwest</code> + <code>rustls</code> (<code>ring</code>)</td><td>0.13.5 + 0.23.48</td><td>infra</td><td>HTTPS to Keka and <code>/connect/token</code> (<code>rustls-no-provider</code>, <code>system-proxy</code>, <code>form</code>, <code>json</code>)</td></tr>
+<tr><td><code>serde</code>, <code>serde_json</code></td><td>1.0.230, 1.0.157</td><td>domain, app, infra</td><td>API types, <code>session.json</code>, history, time off, <code>shadow.jsonl</code></td></tr>
+<tr><td><code>thiserror</code> / <code>anyhow</code></td><td>2.0.21 / 1.0.105</td><td>app, infra / bin</td><td>Typed errors / context at the top level</td></tr>
+<tr><td><code>chromiumoxide</code>, <code>futures</code></td><td>0.9.1, 0.3.34</td><td>infra</td><td>CDP sign-in</td></tr>
+<tr><td><code>zip</code></td><td>9.9.0</td><td>infra</td><td>Unpacking Chrome for Testing</td></tr>
+<tr><td><code>tempfile</code></td><td>3.27.0</td><td>infra</td><td>Atomic writes (unique tmp, 0600, persist), the sign-in profile, tests</td></tr>
+<tr><td><code>url</code></td><td>2.5.9</td><td>infra, bin</td><td>Tenant URL parsing, the loopback check</td></tr>
+<tr><td><code>ed25519-dalek</code>, <code>sha2</code>, <code>base64</code></td><td>3.0.0, 0.11.3, 0.23.1</td><td>domain, infra</td><td>License verify, <code>machine_id</code> hash, Chrome zip SHA-256</td></tr>
+<tr><td><code>windows-registry</code></td><td>0.101.0</td><td>infra (Windows)</td><td>Read <code>MachineGuid</code></td></tr>
+<tr><td><code>chrono</code></td><td>0.4.46</td><td>all</td><td>Local time, windows, catch-up, history timestamps</td></tr>
+<tr><td><code>tracing</code>, <code>tracing-subscriber</code></td><td>0.1.44, 0.3.23</td><td>app, bin</td><td>Logs with level caps; rotation by hand</td></tr>
+<tr><td><code>notify-rust</code></td><td>4.19.0</td><td>infra</td><td>Notifications from timer runs, without a window</td></tr>
+<tr><td><code>clap</code> (derive)</td><td>4.6.10</td><td>bin</td><td>The contract CLI</td></tr>
+<tr><td><code>rune</code>, <code>rune-kit</code></td><td>git <code>bf4d064</code></td><td>bin</td><td>Window, tray, single instance, headless UI tests</td></tr>
 </tbody></table>
+<p>Phase 8 would add <code>axum</code>, <code>tokio-stream</code>, <code>rand</code>, <code>subtle</code> and <code>qrcode</code>; <code>image</code> comes only with the password fallback (decision 5).</p>
 
-<h3 id="s22">22. Test, build and system tools</h3>
-<p class="lead">What builds and tests 2.0, and what must be on the user's machine. Only tesseract has to be installed by the user; Chrome is downloaded by the app.</p>
+<h3 id="s24">24. Test, build and system tools</h3>
+<p class="lead">What builds and tests 2.0, and what must be on the user's machine. Nothing has to be installed by hand: Chrome is downloaded by the app.</p>
 <table>
-<thead><tr><th style="width:48mm">Tool</th><th style="width:28mm">Version</th><th>For</th></tr></thead>
+<thead><tr><th style="width:48mm">Tool</th><th style="width:32mm">Version</th><th>For</th></tr></thead>
 <tbody>
 <tr><td>Rust toolchain</td><td>1.99.1, edition 2024</td><td>Rune's own pin; <code>rust-toolchain.toml</code> with clippy and rustfmt</td></tr>
-<tr><td><code>rune-cli</code></td><td>git <code>bf4d064</code></td><td><code>rune check</code> on every Rune bump, <code>rune dev</code> for the UI</td></tr>
+<tr><td><code>rune-cli</code></td><td>git <code>bf4d064</code></td><td><code>rune check</code> on every Rune bump</td></tr>
 <tr><td><code>wiremock</code></td><td>0.6.5 (dev)</td><td>Fake Keka and token endpoint: 200, 401, 403, 429, 5xx, changed shapes</td></tr>
-<tr><td><code>tempfile</code>, <code>assert_cmd</code></td><td>3.27.0, 2.2.2 (dev)</td><td>Throwaway data folders; CLI exit-code tests</td></tr>
+<tr><td>GitHub Actions</td><td><code>rust.yml</code></td><td>The CI gate on <code>ubuntu-latest</code>, <code>macos-latest</code>, <code>windows-latest</code></td></tr>
+<tr><td><code>keka-ubu</code> VM</td><td>Ubuntu 26.04.1 LTS</td><td>Phase 10 install tests (rebuilt 12 Dec): <code>--version</code>, <code>--machine-id</code>, schedule install, a watchdog run; never <code>--punch</code></td></tr>
+<tr><td><code>keka-win</code> VM</td><td>Windows 11 Enterprise eval (to 12 Mar 2027)</td><td>The same checks on Windows (rebuilt 12 Dec)</td></tr>
 <tr><td>appimagetool</td><td>pinned release</td><td>AppImage (1.0 used the unpinned "continuous" build)</td></tr>
 <tr><td><code>codesign</code>, <code>notarytool</code>, <code>hdiutil</code>; <code>signtool</code></td><td>runner's</td><td>macOS signing and DMG; Windows signing, when the secrets exist</td></tr>
-<tr><td>tesseract (user)</td><td>system</td><td>Captcha OCR: brew, <code>tesseract-ocr</code> + <code>-eng</code> (apt), winget UB-Mannheim</td></tr>
 <tr><td>Linux libraries (user)</td><td>system</td><td><code>libxkbcommon0</code>, <code>libwayland-client0</code> (loaded at run time); <code>libxkbcommon-x11-0</code> on X11; Vulkan optional</td></tr>
-<tr><td>Chrome for Testing</td><td>pinned in code</td><td>Downloaded into the private folder on first sign-in; offline installs copy the folder</td></tr>
+<tr><td>Chrome for Testing</td><td>159.0.8154.59</td><td>Downloaded into the private folder on first sign-in; offline installs copy the <code>cft-</code> folder</td></tr>
 </tbody></table>
 
 <h2>Part E — Delivery</h2>
-<h3 id="s23">23. Phases</h3>
-<p class="lead">Twelve phases, each with an exit check. Phase 3 is a walking skeleton that starts the shadow run early, so evidence piles up while the rest is built.</p>
+<h3 id="s25">25. Phases</h3>
+<p class="lead">Twelve phases, each with an exit check. Phases 1–7 and 9 are built; Phase 0 waits for the clock-in capture, and the shadow run starts its 10 working days on Mon 14 Dec.</p>
 <figure>
 <div class="dia" data-src="e1_phases.draw.json"></div>
-<figcaption>Figure E1 — Phases 0–11; Phase 0 settles the unknowns, Phase 3 starts the shadow run, Phase 11 is the cutover.</figcaption>
+<figcaption>Figure E1 — Phases 0–11 by state on 12 Dec 2026.</figcaption>
 </figure>
 <table>
-<thead><tr><th style="width:36mm">Phase</th><th>Exit check</th></tr></thead>
+<thead><tr><th style="width:34mm">Phase</th><th style="width:60mm">Exit check</th><th>State, 12 Dec</th></tr></thead>
 <tbody>
-<tr><td>0 Spikes</td><td>U1–U3 written with real field names; CDP sign-in reaches the attendance page</td></tr>
-<tr><td>1–2 Scaffold, data</td><td>CI green on 3 OSes; fixtures round-trip; <code>machine_id</code> and license vectors match Python</td></tr>
-<tr><td>3 Shadow</td><td>Decisions match 1.0 on 10 consecutive working days</td></tr>
-<tr><td>4–6 Auth, sign-in, punch</td><td>Fake-Keka tests pass; one real refresh and one real punch on this machine</td></tr>
-<tr><td>7–9 CLI, phone, UI</td><td>Jobs written with the contract flags; phone page works unchanged; every screen tested headless</td></tr>
-<tr><td>10 Packaging</td><td>An alpha installs and punches on Linux, Windows and macOS</td></tr>
+<tr><td>0 Spikes</td><td>U1–U3 written with real field names; CDP reaches the attendance page</td><td>U2 and CDP done; U3 needs the clocked-in sample; U1 on Mon 14 Dec</td></tr>
+<tr><td>1–2 Scaffold, data</td><td>CI green on 3 OSes; fixtures round-trip; <code>machine_id</code> and license vectors match Python</td><td>Built; Windows and macOS checks run in CI after the push</td></tr>
+<tr><td>3 Shadow</td><td>Decisions match 1.0.24 on 10 consecutive working days</td><td>Code built; timers installed 11 Dec, first run Mon 14 Dec</td></tr>
+<tr><td>4–5 Auth, sign-in</td><td>Fake-endpoint tests; one real refresh; a real OAuth sign-in with Microsoft and with password</td><td>Built; real refresh 11 Dec 22:39 (rotated, 24 h); real sign-in 11 Dec; second method still to try</td></tr>
+<tr><td>6 Punch</td><td>Behaviour tests pass; one real <code>--punch out</code> confirmed by <code>summary</code></td><td>Built; the real punch waits for U1</td></tr>
+<tr><td>7 CLI, schedules</td><td>Jobs call the binary with the contract flags; re-running replaces them</td><td>Built; jobs match 1.0.24 byte for byte</td></tr>
+<tr><td>8 Phone server</td><td>The phone page works unchanged</td><td>On hold; doesn't block cutover</td></tr>
+<tr><td>9 Rune UI</td><td>Every screen has a headless test and a snapshot</td><td>Built on <code>rust-rewrite-ui</code></td></tr>
+<tr><td>10–11 Release, cutover</td><td>An alpha installs and punches on 3 OSes; then <code>v2.0.0</code></td><td>Not started; test VMs ready</td></tr>
 </tbody></table>
 
-<h3 id="s24">24. Release, cutover and rollback</h3>
+<h3 id="s26">26. Release, cutover and rollback</h3>
 <p class="lead">Test builds can't reach 1.0 users by accident, and a 2.0 user can go back to 1.0.24 by swapping one file.</p>
 <table>
 <thead><tr><th style="width:36mm">Step</th><th>How</th></tr></thead>
 <tbody>
 <tr><td>Test releases</td><td>Tags <code>v2.0.0-alpha.N</code> only. They publish as GitHub pre-releases, which 1.0's update check ignores; a plain <code>v2.0.0</code> would prompt every 1.0 user</td></tr>
-<tr><td>Release build</td><td><code>release.yml</code> replaced on this branch: AppImage (ubuntu-22.04), DMG, exe, <code>SHA256SUMS.txt</code>; smoke test <code>--version</code>, <code>--app-path</code>, headless <code>--snap</code></td></tr>
-<tr><td>Cutover</td><td>All exits met, one week of real alpha punches with no miss, and a sold machine-locked key verifies on 2.0; then <code>v2.0.0</code> from <code>main</code></td></tr>
+<tr><td>Release build</td><td><code>release.yml</code> replaced on this branch: AppImage (ubuntu-22.04, glibc 2.35), DMG, exe, <code>SHA256SUMS.txt</code>; smoke test <code>--version</code>, <code>--app-path</code>, headless <code>--snap</code>; install tests on <code>keka-ubu</code> and <code>keka-win</code></td></tr>
+<tr><td>Alpha week</td><td>Quit the 1.0.24 app and turn off its autostart, make sure the <code>keka-punch-*</code> schedules run the 2.0 binary, and never run <code>keka_setup.py</code> (section 28)</td></tr>
+<tr><td>Cutover</td><td>Exits of Phases 0–7, 9 and 10 met (8 is on hold), one week of real alpha punches with no miss, and a sold machine-locked key verifies on 2.0; then <code>v2.0.0</code> from <code>main</code></td></tr>
 <tr><td>Rollback</td><td>Put the 1.0.24 AppImage back at the same path. Schedules, <code>session.json</code> and the license keep working because 2.0 kept their formats</td></tr>
 </tbody></table>
 
-<h3 id="s25">25. Files deleted and kept</h3>
-<p class="lead">At cutover the Python app and its packaging leave the repository; the phone page and the seller tools stay.</p>
+<h3 id="s27">27. Files deleted at cutover</h3>
+<p class="lead">Phase 11's last commit removes everything 2.0 no longer needs; CI then runs green with no Python. Git history keeps the rest, and 1.0.24 stays installable from its release.</p>
 <table>
-<thead><tr><th style="width:62mm">Files</th><th style="width:20mm">Fate</th><th>Why</th></tr></thead>
+<thead><tr><th style="width:26mm">Group</th><th style="width:78mm">Remove</th><th>Why</th></tr></thead>
 <tbody>
-<tr><td><code>keka_*.py</code>, <code>license.py</code>, <code>tests/</code></td><td>Deleted</td><td>Ported to the Rust crates and their tests</td></tr>
-<tr><td><code>setup.sh</code>, <code>setup.ps1</code>, <code>bootstrap.*</code>, <code>Auto-Keka.sh/.bat/.command</code>, <code>requirements*.txt</code>, <code>scheduling/</code></td><td>Deleted</td><td>No source install or venv; schedules come from the binary</td></tr>
-<tr><td><code>packaging/</code>, <code>build-rpm.sh</code></td><td>Replaced</td><td>Nuitka, WebKitGTK and RPM give way to a Cargo build</td></tr>
-<tr><td><code>macos/</code>, <code>--serve</code>, <code>sidecar.json</code></td><td>Deleted</td><td>The Swift client is replaced by Rune's window and tray</td></tr>
-<tr><td><code>ui/index.html</code></td><td>Kept</td><td>Served to phones by the Rust server</td></tr>
-<tr><td><code>tools/</code>, <code>LLD/</code></td><td>Kept</td><td>Seller-only Python tools; design documents</td></tr>
+<tr><td>Python app</td><td><code>keka_*.py</code>, <code>license.py</code>, <code>requirements.txt</code>, <code>requirements-dev.txt</code>, <code>tests/</code> (Python), <code>__pycache__/</code>, <code>.pytest_cache/</code>, <code>.venv/</code></td><td>Rewritten in <code>crates/</code></td></tr>
+<tr><td>Launchers, installers</td><td><code>Auto-Keka.sh</code> / <code>.bat</code> / <code>.command</code>, <code>setup.sh</code>, <code>setup.ps1</code>, <code>bootstrap.py</code>, <code>bootstrap.ps1</code>, <code>scheduling/</code></td><td>The binary installs and schedules itself</td></tr>
+<tr><td>Packaging</td><td><code>packaging/</code> (Nuitka, AppImage, DMG, icons, signing, native-window check, RPM), <code>build-rpm.sh</code></td><td>Replaced by Rust packaging</td></tr>
+<tr><td>Swift client</td><td><code>macos/</code>, <code>--serve</code>, <code>sidecar.json</code>, <code>Auto-Keka-macos-native.dmg</code></td><td>Rune is native on macOS</td></tr>
+<tr><td>CI</td><td>Python jobs in <code>ci.yml</code> (tests, installer, <code>macos-client</code>), the Python and <code>macos-native</code> jobs in <code>release.yml</code>, <code>.github/scripts/smoke.py</code></td><td><code>rust.yml</code> and the Rust release job replace them</td></tr>
+<tr><td>Fixture generators</td><td><code>fixtures/gen_fixtures.py</code>, <code>fixtures/gen_schedule_fixtures.py</code></td><td>They run 1.0.24's Python to record the expected data; the recorded fixtures stay</td></tr>
+<tr><td>Plan</td><td><code>RUST_PLAN.md</code></td><td>Done; this LLD records the design</td></tr>
+<tr><td><code>.gitignore</code></td><td>Python, Nuitka and Swift entries</td><td>Nothing left to ignore</td></tr>
+<tr><td>Local only</td><td><code>logs/</code>, old <code>Auto-Keka*.AppImage.bak</code> copies, Chromium builds in <code>ms-playwright</code> other than 2.0's Chrome for Testing</td><td>Disk clean-up on this machine</td></tr>
 </tbody></table>
+<p><b>Moved:</b> <code>ui/index.html</code> → <code>crates/auto-keka/web/index.html</code>. <b>Kept:</b> <code>crates/</code>, <code>fixtures/</code> (data), <code>Cargo.*</code>, <code>rust-toolchain.toml</code>, <code>rustfmt.toml</code>, <code>clippy.toml</code>, <code>.gitattributes</code>, <code>.env.example</code>, <code>DESIGN.md</code>, <code>README.md</code> (rewritten), <code>LLD/</code>, and <code>tools/</code> (seller-only Python with its own <code>requirements.txt</code>).</p>
 
-<h3 id="s26">26. Risks</h3>
+<h3 id="s28">28. Risks</h3>
 <p class="lead">What could go wrong with this design, and what each mitigation is.</p>
 <table>
-<thead><tr><th style="width:56mm">Risk</th><th>Mitigation</th></tr></thead>
+<thead><tr><th style="width:62mm">Risk</th><th>Mitigation</th></tr></thead>
 <tbody>
-<tr><td>Keka changes its private API</td><td>Typed "unexpected shape" error falls back to sign-in-and-read; the shadow log and a doctor check flag drift</td></tr>
-<tr><td>Token rotation conflicts with 1.0 or a second process</td><td>One writer under <code>session.lock</code>; the shadow run never refreshes</td></tr>
-<tr><td>Rune is pre-release</td><td>One pinned SHA, bumped on purpose; the punch path doesn't depend on it</td></tr>
+<tr><td>Keka changes its private API</td><td>Typed "unexpected shape" error; the shadow log flags drift</td></tr>
+<tr><td>The refresh token dies while nobody is at the machine (vacation, revoked)</td><td>A run refreshes only when 10 min or less are left on the 24 h token, so on working days the refresh token is used about daily and is idle at most over a weekend or holiday. When it dies: notification, exit 2, one sign-in from the window. Decision 5 adds the password fallback if the shadow run shows it's needed</td></tr>
+<tr><td>1.0.24's window lets Keka's page rotate the refresh token without saving it (its status check loads the page every 15 min and never writes <code>session.json</code>), so the file holds a spent token</td><td>Alpha checklist: quit 1.0.24 and turn off its autostart, schedules on the 2.0 binary, no <code>keka_setup.py</code>. In code: a 400/401 from <code>/connect/token</code>, an unparseable 200 or a failed save is <code>NeedsSignIn</code> (exit 2, one sign-in), never a retry loop</td></tr>
+<tr><td>Rotation conflicts with 1.0.x or a second process</td><td>One writer under <code>session.lock</code>; the punch holds it from the state read to the history line; the shadow run never refreshes</td></tr>
+<tr><td>The clock-in body is guessed wrong</td><td>Real POSTs are blocked by the loopback guard until U1 is captured on Mon 14 Dec</td></tr>
+<tr><td>Rune is pre-release</td><td>One pinned SHA, bumped on purpose with <code>rune check</code>; only <code>auto-keka</code> depends on it</td></tr>
 <tr><td><code>machine_id</code> drifts and breaks sold keys</td><td>Per-OS fixture tests in CI; cutover needs a real locked key to verify</td></tr>
 <tr><td>No GPU on a Linux machine</td><td>Rune's CPU painter; CI snapshots run headless</td></tr>
 <tr><td>Users get 2.0 too early</td><td>Only <code>-alpha</code> pre-release tags until cutover</td></tr>
@@ -609,15 +631,16 @@ mod_module_files = "deny"  # bans mod.rs</code></pre>
 
 <h2>Appendix — Glossary</h2>
 <table><thead><tr><th style="width:36mm">Term</th><th>Meaning here</th></tr></thead><tbody>
-<tr><td>Access token</td><td>The short-lived key sent as <code>Authorization: Bearer …</code> on every Keka API call. Read with ~17 h left on 9 Dec.</td></tr>
-<tr><td>Refresh token</td><td>A longer-lived key that gets a new access token from <code>/connect/token</code> without a password.</td></tr>
-<tr><td>OIDC</td><td>OpenID Connect, the sign-in standard <code>app.keka.com</code> uses.</td></tr>
-<tr><td>Device pass</td><td>Keka's "remember this device" cookie; while valid, sign-in needs no OTP.</td></tr>
+<tr><td>Access token</td><td>The key sent as <code>Authorization: Bearer …</code> on every Keka API call. Lives 24 h.</td></tr>
+<tr><td>Refresh token</td><td>A longer-lived key that gets a new access token from <code>/connect/token</code> without a password. Keka replaces it on every use.</td></tr>
+<tr><td>OIDC, PKCE</td><td>OpenID Connect, the sign-in standard <code>app.keka.com</code> uses; PKCE is the proof that ties the returned code to the page that asked for it. Keka's own page runs both.</td></tr>
+<tr><td>Device pass</td><td>Keka's "remember this device" cookie; about 14 days, shown in the window.</td></tr>
 <tr><td>CDP</td><td>Chrome DevTools Protocol, how Rust drives Chrome for the sign-in.</td></tr>
-<tr><td>Chrome for Testing</td><td>Google's fixed-version Chrome builds made for automation.</td></tr>
+<tr><td>Chrome for Testing</td><td>Google's fixed-version Chrome builds made for automation; 2.0 pins 159.0.8154.59.</td></tr>
 <tr><td>Rune</td><td>A GPU-drawn Rust UI framework from Anomaly; pre-release, pinned by git SHA.</td></tr>
-<tr><td>Shadow run</td><td>2.0 deciding what it would do at each punch, without punching, compared with 1.0's real result.</td></tr>
-<tr><td>Walking skeleton</td><td>The thinnest end-to-end version that runs for real (Phase 3).</td></tr>
+<tr><td>Shadow run</td><td>2.0 deciding what it would do at each scheduled punch, without punching, compared with 1.0.24's real result.</td></tr>
+<tr><td>U1, U2, U3</td><td>Phase 0's unknowns: the clock-in body, the token refresh, the clocked-in rule.</td></tr>
+<tr><td>Loopback guard</td><td>The check that sends <code>POST webclockin</code> only to a tenant on this machine (a test server) until U1 is captured.</td></tr>
 </tbody></table>
 </main>
 </body>

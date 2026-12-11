@@ -8,12 +8,12 @@
 {"t": "arrow", "x": 200, "y": 200, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 10]], "from": "rt", "to": "ex"},
 {"t": "text", "x": 460, "y": 0, "s": 16, "c": "title", "text": "WINDOW RUN  (no args)"},
 {"t": "rectangle", "x": 460, "y": 30, "w": 540, "h": 250, "c": "bluezone"},
-{"t": "rectangle", "x": 490, "y": 60, "w": 220, "h": 80, "c": "hero", "text": "tokio multi-thread\nkeka-app · axum", "s": 16, "id": "mt"},
+{"t": "rectangle", "x": 490, "y": 60, "w": 220, "h": 80, "c": "hero", "text": "tokio multi-thread\nbridge · services", "s": 16, "id": "mt"},
 {"t": "rectangle", "x": 760, "y": 60, "w": 220, "h": 80, "c": "blue", "text": "Rune UI thread\nview · handlers", "s": 16, "id": "ui"},
 {"t": "arrow", "x": 756, "y": 85, "c": "bluezone", "sw": 2, "p": [[0, 0], [-42, 0]], "from": "ui", "to": "mt"},
 {"t": "text", "x": 735, "y": 150, "s": 16, "c": "body", "text": "Command", "a": "center"},
 {"t": "arrow", "x": 714, "y": 118, "c": "aizone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "mt", "to": "ui"},
-{"t": "text", "x": 735, "y": 176, "s": 16, "c": "ai", "text": "AppHandle wake\n(new state)", "a": "center"},
-{"t": "rectangle", "x": 490, "y": 210, "w": 220, "h": 54, "c": "white", "text": "phone :8377", "s": 16, "id": "ph"},
+{"t": "text", "x": 735, "y": 176, "s": 16, "c": "ai", "text": "AppHandle update\n(new state)", "a": "center"},
+{"t": "rectangle", "x": 490, "y": 210, "w": 220, "h": 54, "c": "white", "text": "Chrome (CDP)", "s": 16, "id": "ph"},
 {"t": "arrow", "x": 600, "y": 144, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 62]], "from": "mt", "to": "ph"}
 ]

@@ -1,22 +1,19 @@
-%%{init: {"sequence": {"actorMargin": 110, "wrap": false}}}%%
+%%{init: {"sequence": {"actorMargin": 70, "wrap": false}}}%%
 sequenceDiagram
-  participant A as auth (keka-app + keka-infra)
+  participant U as User (window)
+  participant S as sign-in (keka-infra)
   participant C as Chrome for Testing
-  participant I as app.keka.com
-  participant T as tesseract
-  participant U as Window or phone
-  A->>C: launch headless (private folder)
-  C->>I: open tenant, Continue with Password
-  loop up to 12 tries
-    C->>T: captcha screenshot (threshold, 4x)
-    T-->>C: 5 characters
-    C->>I: email, password, captcha
+  participant K as Keka page + app.keka.com
+  U->>S: Sign in with Keka
+  S->>S: CfT 159 in ms-playwright/cft-…, SHA-256 checked
+  S->>C: launch visible, fresh profile, HTTPS errors respected
+  C->>K: open tenant URL
+  K-->>C: /connect/authorize (OIDC + PKCE)
+  U->>K: Microsoft, password or mobile OTP
+  K-->>C: tokens in tenant localStorage
+  loop every 1 s, up to 10 min
+    S->>C: read tenant localStorage
   end
-  opt device pass expired
-    I-->>C: SendCode / VerifyCode
-    A->>U: ask for OTP (exit 2 if no UI)
-    U-->>A: code
-    C->>I: submit OTP
-  end
-  A->>C: export cookies + localStorage
-  A->>A: write session.json under session.lock
+  Note over S,C: access_token, refresh_token, expires_at all present
+  S->>S: write session.json under session.lock
+  S->>C: close window, delete profile

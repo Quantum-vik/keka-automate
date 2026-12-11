@@ -1,24 +1,25 @@
 flowchart TB
   subgraph OS["This computer · OS"]
     direction TB
-    TIMER["systemd · launchd · schtasks<br/>keka-punch-in/out, keka-check"]
-    PHONE["Phone browser<br/>LAN or Tailscale"]
+    TIMER["systemd (cron fallback) · launchd · schtasks<br/>keka-punch-in/out, keka-check"]
+    SHADOW["shadow timers<br/>this machine only, until cutover"]
   end
   subgraph BIN["auto-keka · Rust binary"]
     direction TB
-    CLI["CLI dispatch (clap)<br/>--punch · --check · --version"]
-    UI["Rune window + tray<br/>views · headless tests"]
-    SRV["axum phone server<br/>:8377 · ui/index.html"]
+    CLI["CLI (clap)<br/>--punch · --check · --shadow"]
+    UI["Rune window + tray<br/>views · bridge · headless tests"]
+    WIRE["wiring.rs<br/>builds every live adapter"]
+    SRV["phone server<br/>Phase 8, on hold"]
   end
   subgraph APP["keka-app · business logic"]
     direction TB
-    PUNCH["services<br/>punch · auth · watchdog<br/>status · settings · license"]
+    PUNCH["services<br/>punch · auth · watchdog<br/>schedule · shadow"]
     PORTS["ports<br/>traits the services need"]
   end
   subgraph INFRA["keka-infra · adapters"]
     direction TB
     API["keka/<br/>HTTP client · token"]
-    BROW["browser/<br/>CDP + tesseract"]
+    BROW["browser/<br/>CDP · Chrome for Testing 159"]
     DATA[("store/<br/>session.json · .env · history")]
     OSAD["os/<br/>scheduler · notify · machine id"]
   end
@@ -26,22 +27,27 @@ flowchart TB
   subgraph EXT["Outside"]
     direction TB
     KEKA["Keka tenant API<br/>/k/attendance/api/…"]
-    IDP["app.keka.com<br/>OIDC /connect/token"]
-    CFT["Chrome for Testing<br/>(sign-in only)"]
-    GH["GitHub Releases<br/>update check"]
+    IDP["app.keka.com<br/>OIDC + PKCE · /connect/token"]
+    CFT["Chrome for Testing<br/>visible window, sign-in only"]
   end
   TIMER -->|"runs --punch / --check"| CLI
-  PHONE -->|"?t=token"| SRV
+  SHADOW -.->|"--punch … --shadow"| CLI
   CLI --> PUNCH
   UI --> PUNCH
-  SRV --> PUNCH
+  WIRE -.-> API
   PUNCH --> PORTS
   API -.->|"implements"| PORTS
   DATA -.-> PORTS
-  BROW -.-> PORTS
   OSAD -.-> PORTS
   PUNCH --> DOM
   API -->|"Bearer token"| KEKA
-  API -->|"refresh"| IDP
+  API -->|"refresh, browser User-Agent"| IDP
+  UI -->|"Sign in with Keka"| BROW
   BROW --> CFT
-  UI -.->|"latest release"| GH
+  CFT -->|"user signs in"| IDP
+  style SRV fill:#f3f4f6,stroke:#8c959f,color:#1f2328
+  style SHADOW fill:#f3f4f6,stroke:#8c959f,color:#1f2328
+  style DATA fill:#dbe8f7,stroke:#1f4e8c,color:#1f2328
+  style KEKA fill:#fff4e5,stroke:#b26a00,color:#1f2328
+  style IDP fill:#fff4e5,stroke:#b26a00,color:#1f2328
+  style CFT fill:#fff4e5,stroke:#b26a00,color:#1f2328

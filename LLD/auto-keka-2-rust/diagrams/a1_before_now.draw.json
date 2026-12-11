@@ -1,26 +1,242 @@
 [
-{"t": "text", "x": 0, "y": 0, "s": 18, "c": "body", "text": "1.0 (11 DEC)"},
-{"t": "line", "x": 120, "y": 55, "c": "line", "sw": 2, "p": [[0, 0], [760, 0]]},
-{"t": "line", "x": 340, "y": 55, "c": "warn", "sw": 6, "p": [[0, 0], [420, 0]]},
-{"t": "ellipse", "x": 111, "y": 46, "w": 18, "h": 18, "c": "white"},
-{"t": "ellipse", "x": 331, "y": 46, "w": 18, "h": 18, "c": "white"},
-{"t": "ellipse", "x": 751, "y": 46, "w": 18, "h": 18, "c": "white"},
-{"t": "ellipse", "x": 871, "y": 46, "w": 18, "h": 18, "c": "white"},
-{"t": "text", "x": 550, "y": 20, "s": 16, "c": "err", "text": "page never renders, 2 × 120 s", "a": "center"},
-{"t": "text", "x": 120, "y": 76, "s": 16, "c": "body", "text": "Timer\n11:35", "a": "center"},
-{"t": "text", "x": 340, "y": 76, "s": 16, "c": "body", "text": "Load page with\nsaved session", "a": "center"},
-{"t": "text", "x": 760, "y": 76, "s": 16, "c": "body", "text": "Captcha\nre-login", "a": "center"},
-{"t": "text", "x": 880, "y": 76, "s": 16, "c": "err", "text": "Punched\n11:55", "a": "center"},
-{"t": "line", "x": 0, "y": 140, "c": "line", "sw": 1, "p": [[0, 0], [1000, 0]], "dash": "dashed"},
-{"t": "text", "x": 0, "y": 157, "s": 18, "c": "ok", "text": "2.0"},
-{"t": "line", "x": 120, "y": 210, "c": "okzone", "sw": 3, "p": [[0, 0], [480, 0]]},
-{"t": "ellipse", "x": 107, "y": 197, "w": 26, "h": 26, "c": "user"},
-{"t": "ellipse", "x": 267, "y": 197, "w": 26, "h": 26, "c": "blue"},
-{"t": "ellipse", "x": 427, "y": 197, "w": 26, "h": 26, "c": "blue"},
-{"t": "ellipse", "x": 580, "y": 190, "w": 40, "h": 40, "c": "ok", "sw": 3},
-{"t": "text", "x": 120, "y": 241, "s": 16, "c": "user", "text": "Timer\n11:35", "a": "center"},
-{"t": "text", "x": 280, "y": 241, "s": 16, "c": "body", "text": "Refresh\ntoken", "a": "center"},
-{"t": "text", "x": 440, "y": 241, "s": 16, "c": "body", "text": "GET summary\nPOST webclockin", "a": "center"},
-{"t": "text", "x": 600, "y": 241, "s": 16, "c": "ok", "text": "Punched\n~11:35", "a": "center"},
-{"t": "text", "x": 780, "y": 200, "s": 16, "c": "ok", "text": "no browser\non this path", "a": "center"}
+{
+"t": "text",
+"x": 0,
+"y": 0,
+"s": 18,
+"c": "body",
+"text": "1.0.24 (11 DEC)"
+},
+{
+"t": "line",
+"x": 120,
+"y": 55,
+"c": "line",
+"sw": 2,
+"p": [
+[
+0,
+0
+],
+[
+760,
+0
+]
+]
+},
+{
+"t": "line",
+"x": 340,
+"y": 55,
+"c": "warn",
+"sw": 6,
+"p": [
+[
+0,
+0
+],
+[
+420,
+0
+]
+]
+},
+{
+"t": "ellipse",
+"x": 111,
+"y": 46,
+"w": 18,
+"h": 18,
+"c": "white"
+},
+{
+"t": "ellipse",
+"x": 331,
+"y": 46,
+"w": 18,
+"h": 18,
+"c": "white"
+},
+{
+"t": "ellipse",
+"x": 751,
+"y": 46,
+"w": 18,
+"h": 18,
+"c": "white"
+},
+{
+"t": "ellipse",
+"x": 871,
+"y": 46,
+"w": 18,
+"h": 18,
+"c": "white"
+},
+{
+"t": "text",
+"x": 550,
+"y": 20,
+"s": 16,
+"c": "err",
+"text": "page never renders, 2 × 120 s",
+"a": "center"
+},
+{
+"t": "text",
+"x": 120,
+"y": 76,
+"s": 16,
+"c": "body",
+"text": "Timer\n11:35",
+"a": "center"
+},
+{
+"t": "text",
+"x": 340,
+"y": 76,
+"s": 16,
+"c": "body",
+"text": "Load page with\nsaved session",
+"a": "center"
+},
+{
+"t": "text",
+"x": 760,
+"y": 76,
+"s": 16,
+"c": "body",
+"text": "Captcha\nre-login",
+"a": "center"
+},
+{
+"t": "text",
+"x": 880,
+"y": 76,
+"s": 16,
+"c": "err",
+"text": "Punched\n11:55",
+"a": "center"
+},
+{
+"t": "line",
+"x": 0,
+"y": 140,
+"c": "line",
+"sw": 1,
+"p": [
+[
+0,
+0
+],
+[
+1000,
+0
+]
+],
+"dash": "dashed"
+},
+{
+"t": "text",
+"x": 0,
+"y": 157,
+"s": 18,
+"c": "ok",
+"text": "2.0"
+},
+{
+"t": "line",
+"x": 120,
+"y": 210,
+"c": "okzone",
+"sw": 3,
+"p": [
+[
+0,
+0
+],
+[
+480,
+0
+]
+]
+},
+{
+"t": "ellipse",
+"x": 107,
+"y": 197,
+"w": 26,
+"h": 26,
+"c": "user"
+},
+{
+"t": "ellipse",
+"x": 267,
+"y": 197,
+"w": 26,
+"h": 26,
+"c": "blue"
+},
+{
+"t": "ellipse",
+"x": 427,
+"y": 197,
+"w": 26,
+"h": 26,
+"c": "blue"
+},
+{
+"t": "ellipse",
+"x": 580,
+"y": 190,
+"w": 40,
+"h": 40,
+"c": "ok",
+"sw": 3
+},
+{
+"t": "text",
+"x": 120,
+"y": 241,
+"s": 16,
+"c": "user",
+"text": "Timer\n11:35",
+"a": "center"
+},
+{
+"t": "text",
+"x": 280,
+"y": 241,
+"s": 16,
+"c": "body",
+"text": "Refresh only if\n10 min or less",
+"a": "center"
+},
+{
+"t": "text",
+"x": 440,
+"y": 241,
+"s": 16,
+"c": "body",
+"text": "GET summary\nPOST webclockin",
+"a": "center"
+},
+{
+"t": "text",
+"x": 600,
+"y": 241,
+"s": 16,
+"c": "ok",
+"text": "Punched\n~11:35",
+"a": "center"
+},
+{
+"t": "text",
+"x": 780,
+"y": 200,
+"s": 16,
+"c": "ok",
+"text": "no browser\non this path",
+"a": "center"
+}
 ]

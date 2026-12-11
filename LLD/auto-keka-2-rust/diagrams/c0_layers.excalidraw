@@ -27,12 +27,12 @@
    },
    "seed": 1,
    "version": 2,
-   "versionNonce": 1998360010,
+   "versionNonce": 1327735853,
    "isDeleted": false,
    "boundElements": [
     {
      "type": "text",
-     "id": "UixM9mMaMtWSnSBfPnCfC"
+     "id": "e_PRNDQeIDeLTf6Bqr6gc"
     },
     {
      "id": "shape-5",
@@ -43,7 +43,7 @@
      "type": "arrow"
     }
    ],
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false
   },
@@ -70,12 +70,12 @@
    },
    "seed": 2,
    "version": 2,
-   "versionNonce": 18058198,
+   "versionNonce": 1635369251,
    "isDeleted": false,
    "boundElements": [
     {
      "type": "text",
-     "id": "BLUgdNVOC1VSUAERdjBzY"
+     "id": "QqzOmw78MtB4h5JE6yONJ"
     },
     {
      "id": "shape-5",
@@ -90,7 +90,7 @@
      "type": "arrow"
     }
    ],
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false
   },
@@ -117,12 +117,12 @@
    },
    "seed": 3,
    "version": 2,
-   "versionNonce": 1956398218,
+   "versionNonce": 1557698189,
    "isDeleted": false,
    "boundElements": [
     {
      "type": "text",
-     "id": "_f-viEAxMxK3mGR22-5YF"
+     "id": "_RS0th8IOkuj2-QQsScdG"
     },
     {
      "id": "shape-7",
@@ -137,7 +137,7 @@
      "type": "arrow"
     }
    ],
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false
   },
@@ -164,12 +164,12 @@
    },
    "seed": 4,
    "version": 2,
-   "versionNonce": 1704960278,
+   "versionNonce": 1804313795,
    "isDeleted": false,
    "boundElements": [
     {
      "type": "text",
-     "id": "T3cnX-u1qOaMi83VBwfp-"
+     "id": "ZyDniOoeBG_uToVazdiuq"
     },
     {
      "id": "shape-11",
@@ -180,7 +180,7 @@
      "type": "arrow"
     }
    ],
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false
   },
@@ -205,10 +205,10 @@
    "roundness": null,
    "seed": 5,
    "version": 2,
-   "versionNonce": 2121737034,
+   "versionNonce": 536886509,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "points": [
@@ -257,10 +257,10 @@
    "roundness": null,
    "seed": 6,
    "version": 2,
-   "versionNonce": 578227798,
+   "versionNonce": 216011875,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "text": "calls services",
@@ -294,10 +294,10 @@
    "roundness": null,
    "seed": 7,
    "version": 2,
-   "versionNonce": 789064202,
+   "versionNonce": 1076107085,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "points": [
@@ -346,10 +346,10 @@
    "roundness": null,
    "seed": 8,
    "version": 2,
-   "versionNonce": 1148113814,
+   "versionNonce": 1430622211,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "text": "wiring only",
@@ -383,10 +383,10 @@
    "roundness": null,
    "seed": 9,
    "version": 2,
-   "versionNonce": 491411658,
+   "versionNonce": 933078445,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "points": [
@@ -435,10 +435,10 @@
    "roundness": null,
    "seed": 10,
    "version": 2,
-   "versionNonce": 1975251158,
+   "versionNonce": 1455069091,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "text": "implements ports",
@@ -472,10 +472,10 @@
    "roundness": null,
    "seed": 11,
    "version": 2,
-   "versionNonce": 1222160266,
+   "versionNonce": 2039900173,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "points": [
@@ -524,10 +524,10 @@
    "roundness": null,
    "seed": 12,
    "version": 2,
-   "versionNonce": 1374905878,
+   "versionNonce": 1601022787,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "points": [
@@ -576,10 +576,10 @@
    "roundness": null,
    "seed": 13,
    "version": 2,
-   "versionNonce": 99495498,
+   "versionNonce": 1476910701,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923686,
    "link": null,
    "locked": false,
    "text": "Arrows point at what a crate depends on; Cargo refuses any other import.",
@@ -593,11 +593,11 @@
    "lineHeight": 1.25
   },
   {
-   "id": "UixM9mMaMtWSnSBfPnCfC",
+   "id": "e_PRNDQeIDeLTf6Bqr6gc",
    "type": "text",
-   "x": 298.4375,
+   "x": 251.5625,
    "y": 15,
-   "width": 403.125,
+   "width": 496.875,
    "height": 40,
    "angle": 0,
    "strokeColor": "#374151",
@@ -611,26 +611,26 @@
    "frameId": null,
    "index": "aD",
    "roundness": null,
-   "seed": 973747030,
+   "seed": 1941785315,
    "version": 3,
-   "versionNonce": 1080219734,
+   "versionNonce": 688603491,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923687,
    "link": null,
    "locked": false,
-   "text": "auto-keka (binary) \u2014 presentation + wiring\ncli \u00b7 ui (Rune) \u00b7 server (axum) \u00b7 wiring.rs",
+   "text": "auto-keka (binary) \u2014 presentation + wiring\ncli \u00b7 logging \u00b7 ui (Rune) \u00b7 wiring.rs (live adapters)",
    "fontSize": 16,
    "fontFamily": 3,
    "textAlign": "center",
    "verticalAlign": "middle",
    "containerId": "bin",
-   "originalText": "auto-keka (binary) \u2014 presentation + wiring\ncli \u00b7 ui (Rune) \u00b7 server (axum) \u00b7 wiring.rs",
+   "originalText": "auto-keka (binary) \u2014 presentation + wiring\ncli \u00b7 logging \u00b7 ui (Rune) \u00b7 wiring.rs (live adapters)",
    "autoResize": true,
    "lineHeight": 1.25
   },
   {
-   "id": "BLUgdNVOC1VSUAERdjBzY",
+   "id": "QqzOmw78MtB4h5JE6yONJ",
    "type": "text",
    "x": 80.3125,
    "y": 156,
@@ -648,26 +648,26 @@
    "frameId": null,
    "index": "aE",
    "roundness": null,
-   "seed": 676681878,
+   "seed": 137885315,
    "version": 3,
-   "versionNonce": 236322826,
+   "versionNonce": 827210317,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923687,
    "link": null,
    "locked": false,
-   "text": "keka-app \u2014 business logic\nservices: punch \u00b7 auth \u00b7 watchdog\nstatus \u00b7 settings \u00b7 license\nports: the traits it needs",
+   "text": "keka-app \u2014 business logic\nservices: punch \u00b7 auth \u00b7 watchdog\nschedule \u00b7 shadow\nports: the traits they use",
    "fontSize": 16,
    "fontFamily": 3,
    "textAlign": "center",
    "verticalAlign": "middle",
    "containerId": "app",
-   "originalText": "keka-app \u2014 business logic\nservices: punch \u00b7 auth \u00b7 watchdog\nstatus \u00b7 settings \u00b7 license\nports: the traits it needs",
+   "originalText": "keka-app \u2014 business logic\nservices: punch \u00b7 auth \u00b7 watchdog\nschedule \u00b7 shadow\nports: the traits they use",
    "autoResize": true,
    "lineHeight": 1.25
   },
   {
-   "id": "_f-viEAxMxK3mGR22-5YF",
+   "id": "_RS0th8IOkuj2-QQsScdG",
    "type": "text",
    "x": 629.0625,
    "y": 156,
@@ -685,12 +685,12 @@
    "frameId": null,
    "index": "aF",
    "roundness": null,
-   "seed": 76142038,
+   "seed": 2073832995,
    "version": 3,
-   "versionNonce": 105995670,
+   "versionNonce": 2105744643,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923687,
    "link": null,
    "locked": false,
    "text": "keka-infra \u2014 adapters\nstore/ (file data services)\nkeka/ (HTTP) \u00b7 browser/ (CDP)\nos/ (scheduler, notify, id)",
@@ -704,7 +704,7 @@
    "lineHeight": 1.25
   },
   {
-   "id": "T3cnX-u1qOaMi83VBwfp-",
+   "id": "ZyDniOoeBG_uToVazdiuq",
    "type": "text",
    "x": 190.625,
    "y": 332,
@@ -722,12 +722,12 @@
    "frameId": null,
    "index": "aG",
    "roundness": null,
-   "seed": 2008853270,
+   "seed": 1356362179,
    "version": 3,
-   "versionNonce": 1210937034,
+   "versionNonce": 1703635117,
    "isDeleted": false,
    "boundElements": null,
-   "updated": 1796998333915,
+   "updated": 1797022923687,
    "link": null,
    "locked": false,
    "text": "keka-domain \u2014 types and rules; no IO, no async\nPunchAction \u00b7 DayState \u00b7 today_state \u00b7 RetryPolicy \u00b7 LicenseClaims",

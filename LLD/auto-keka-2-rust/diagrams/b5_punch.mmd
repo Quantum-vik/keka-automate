@@ -1,19 +1,21 @@
-%%{init: {"sequence": {"actorMargin": 110, "wrap": false}}}%%
+%%{init: {"sequence": {"actorMargin": 90, "wrap": false}}}%%
 sequenceDiagram
   participant T as OS timer
-  participant P as punch
+  participant P as PunchServices
   participant A as auth
   participant K as Keka API
   participant D as data dir
   T->>P: --punch out --scheduled
-  P->>P: gates (pause, day off, window)
-  P->>A: token()
-  A-->>P: access token (refreshed if needed)
-  P->>K: GET summary
-  K-->>P: today's row
-  P->>P: today_state() is OUT? stop, no double punch
-  P->>K: POST webclockin (punchStatus Out)
-  loop up to 30 s
-    P->>K: GET summary
+  P->>P: local gates (pause, time off, window)
+  P->>A: obtain_access_token (refresh if 10 min or less left)
+  A-->>P: access token
+  P->>D: take session.lock
+  P->>K: GET getcurrentdate, summary
+  K-->>P: today's timeEntries
+  P->>P: already clocked out? Skipped, no double punch
+  P->>K: POST webclockin (loopback only until U1)
+  Note over P,K: 401: one forced refresh, then NeedsSignIn
+  loop every 5 s, up to 30 s
+    P->>K: GET summary until the state flips
   end
-  P->>D: history "Clocked out"
+  P->>D: history "Clocked out", release lock

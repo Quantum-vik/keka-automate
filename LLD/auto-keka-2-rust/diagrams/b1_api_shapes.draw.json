@@ -1,8 +1,8 @@
 [
-{"t": "text", "x": 0, "y": 0, "s": 16, "c": "title", "text": "GET …/summary · today, clocked in (11 Dec)"},
-{"t": "rectangle", "x": 0, "y": 28, "w": 485, "h": 120, "c": "code", "text": "attendanceDate   \"2026-12-11T00:00:00Z\"\nfirstLogOfTheDay \"2026-12-11T11:55:46\"\nlastLogOfTheDay  \"2026-12-11T11:55:46\"\nvalidInOutPairs  []", "s": 16, "a": "left"},
-{"t": "text", "x": 515, "y": 0, "s": 16, "c": "title", "text": "GET …/summary · clocked out (10 Dec)"},
-{"t": "rectangle", "x": 515, "y": 28, "w": 485, "h": 120, "c": "code", "text": "attendanceDate   \"2026-12-10T00:00:00Z\"\nfirstLogOfTheDay \"2026-12-10T11:00:09\"\nlastLogOfTheDay  \"2026-12-10T20:00:11\"\nvalidInOutPairs  [{inTime 11:00:09,\n                   outTime 20:00:11}]", "s": 16, "a": "left"},
-{"t": "text", "x": 0, "y": 175, "s": 16, "c": "title", "text": "POST …/webclockin (from Keka's JS; body fields: spike U1)"},
-{"t": "rectangle", "x": 0, "y": 203, "w": 1000, "h": 66, "c": "code", "text": "POST https://<tenant>.keka.com/k/attendance/api/mytime/attendance/webclockin\n{ punchStatus: In | Out, manualClockinType: WebClockIn, … }", "s": 16, "a": "left"}
+{"t": "text", "x": 0, "y": 0, "s": 16, "c": "title", "text": "GET …/summary · 11 Dec, after clock-out"},
+{"t": "rectangle", "x": 0, "y": 28, "w": 485, "h": 150, "c": "code", "text": "dayType     0  (working day)\ntimeEntries [\n {punchStatus 0, 11:55:46,\n  manualClockinType 1},\n {punchStatus 1, 20:00:12} ]", "s": 16, "a": "left"},
+{"t": "text", "x": 515, "y": 0, "s": 16, "c": "title", "text": "GET …/summary · 6 Dec (Sat), day off"},
+{"t": "rectangle", "x": 515, "y": 28, "w": 485, "h": 150, "c": "code", "text": "dayType     2  (day off)\ntimeEntries []\n\nGET …/getcurrentdate\n\"2026-12-11T20:00:41.11\" (no zone)", "s": 16, "a": "left"},
+{"t": "text", "x": 0, "y": 205, "s": 16, "c": "title", "text": "POST …/webclockin · body not captured yet (U1, Mon 14 Dec)"},
+{"t": "rectangle", "x": 0, "y": 233, "w": 1000, "h": 66, "c": "code", "text": "POST https://<tenant>.keka.com/k/attendance/api/mytime/attendance/webclockin\n{ punchStatus: 0 | 1, manualClockinType: 1, timestamp } (inferred)", "s": 16, "a": "left"}
 ]

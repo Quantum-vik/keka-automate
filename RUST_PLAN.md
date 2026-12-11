@@ -25,8 +25,8 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
 
 ## Open decisions (answer before the phase named)
 
-1. **Should `--punch` require a valid license?** (Phase 6) Today only the window checks it; scheduled punches run
-   without one.
+1. ~~Should `--punch` require a valid license?~~ **Decided 11 Dec: no, as in 1.0.24.** Only the window and the phone
+   page check the license; a license problem never blocks a punch.
 2. **Commit `feat/license-manager` first?** (Phase 1) The license fixtures are minted with `gen_license.py`.
 3. **Drop `--serve` and `sidecar.json`?** (Phase 8) Only the Swift client used them. The plan below drops them and
    moves the smoke test to `--version` plus a headless `--snap`.
@@ -84,7 +84,10 @@ Phase 0 results (11 Dec 2026, after the 20:00 clock-out):
   - Day off (6 Dec, Sat): `dayType: 2`, no entries.
   - Working day: `dayType: 0`. `getcurrentdate` returns Keka's local time without a zone (`2026-12-11T20:00:41.11`).
   - Still to check: the clocked-in sample, Mon 14 Dec after 11:00.
-- **U1, open.** `webclockin` very likely posts the same fields a time entry has (`punchStatus`,
+- **U1, open. Capture plan (decided 11 Dec):** Mon 14 Dec about 10:55 the user clocks in by hand in the Rust
+  sign-in window on the attendance page while CDP records the `webclockin` request (method, path, body field names and
+  value types, response status and shape; no tokens). 1.0.24's 11:00 run then finds the user clocked in and skips.
+- **U1 notes:** `webclockin` very likely posts the same fields a time entry has (`punchStatus`,
   `manualClockinType: 1`, a `timestamp`), but this is unconfirmed. To capture: the real request at Mon 14 Dec 20:00.
 
 Evidence for the API route: on 11 Dec the scheduled clock-in caught up at 11:35. The session had expired, so the

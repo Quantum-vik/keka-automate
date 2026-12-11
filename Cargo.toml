@@ -11,6 +11,14 @@ rust-version = "1.99"
 keka-domain = { path = "crates/keka-domain" }
 keka-app = { path = "crates/keka-app" }
 keka-infra = { path = "crates/keka-infra" }
+base64 = "0.23.1"
+chrono = "0.4.46"
+ed25519-dalek = "3.0.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+windows-registry = "0.101.0"
 rune = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
 
 # Rune's own [patch.crates-io] at the same rev: Cargo does not inherit a git dependency's patches
@@ -41,3 +49,5 @@ print_stdout = "deny"    # the CLI's output uses #[allow(..., reason = "CLI outp
 dbg_macro = "deny"
 todo = "deny"
 mod_module_files = "deny" # bans mod.rs
+min_ident_chars = "deny"
+many_single_char_names = "deny"

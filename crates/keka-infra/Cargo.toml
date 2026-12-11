@@ -6,6 +6,13 @@ rust-version.workspace = true
 
 [dependencies]
 keka-app.workspace = true
+keka-domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
 
 [lints]
 workspace = true

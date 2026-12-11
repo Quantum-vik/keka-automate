@@ -1,5 +1,6 @@
 {
   "public_key_hex": "269ec5658dfbc442c4d39deabd372b214c038ab89fbd470724b528d0858cabb5",
+  "real_public_key_hex": "92273671bf7a926218591707c9cee6316ecc1970a52efb1cd595f0700465e7cf",
   "machine_id": "942554309c90e81d",
   "machine_id_derivation": {
     "raw": "00000000-fake-0000-0000-000000000000",

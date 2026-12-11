@@ -8,10 +8,8 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     match std::env::args().nth(1).as_deref() {
         Some("--version" | "-v") => print_version(),
-        Some(
-            flag @ ("--punch" | "--check" | "--app-path" | "--machine-id" | "--help" | "-h"
-            | "--serve"),
-        ) => {
+        Some("--machine-id") => print_machine_id(),
+        Some(flag @ ("--punch" | "--check" | "--app-path" | "--help" | "-h" | "--serve")) => {
             eprintln!("Auto-Keka: {flag} is not yet implemented in 2.0");
             return ExitCode::FAILURE;
         }
@@ -28,4 +26,13 @@ fn main() -> ExitCode {
 #[allow(clippy::print_stdout, reason = "CLI output")]
 fn print_version() {
     println!("Auto-Keka {}", env!("CARGO_PKG_VERSION"));
+}
+
+/// What a buyer sends the seller to get a key that only unlocks this machine; 1.0.24's output.
+#[allow(clippy::print_stdout, reason = "CLI output")]
+fn print_machine_id() {
+    match keka_infra::os::machine_id::read_machine_id() {
+        Some(id) => println!("{id}"),
+        None => println!("unavailable on this machine"),
+    }
 }

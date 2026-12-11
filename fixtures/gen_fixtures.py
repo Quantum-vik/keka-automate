@@ -72,6 +72,7 @@ def gen_license():
         return b64(p) + "." + b64(key.sign(p))
 
     base = {"n": "Test User", "e": "test@example.com", "x": 0, "p": "pro"}
+    real_public_key_hex = lic.PUBLIC_KEY_HEX  # the shipped key, before the throwaway replaces it
     real_raw = lic._raw_machine_id
     lic._raw_machine_id = lambda: FAKE_RAW
     fake_machine = lic.machine_id()
@@ -104,7 +105,8 @@ def gen_license():
         out.append({"name": name, "key": k, "valid": valid, "claims": claims}
                    | ({"machine_id": host[0]} if host else {}))
     write("license/manifest.json", dump({
-        "public_key_hex": pub_hex, "machine_id": fake_machine,
+        "public_key_hex": pub_hex, "real_public_key_hex": real_public_key_hex,
+        "machine_id": fake_machine,
         "machine_id_derivation": {"raw": FAKE_RAW, "machine_id": fake_machine},
         "vectors": out}))
     return fake_machine

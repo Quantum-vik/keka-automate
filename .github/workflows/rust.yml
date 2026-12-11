@@ -35,3 +35,11 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
       - run: cargo test --workspace
+      # Rust's --machine-id must equal 1.0.24's on every OS. Prints only the verdict, never the ids.
+      - name: machine_id matches Python
+        shell: bash
+        run: |
+          py=$(python -c "import sys; sys.modules['keka_common'] = None; import license; print(license.machine_id() or 'unavailable on this machine')" | tr -d '\r')
+          rs=$(cargo run -q -p auto-keka -- --machine-id | tr -d '\r')
+          # Both sides "unavailable" would prove nothing.
+          if [ "$py" = "$rs" ] && [ "$py" != "unavailable on this machine" ]; then echo match; else echo MISMATCH; exit 1; fi

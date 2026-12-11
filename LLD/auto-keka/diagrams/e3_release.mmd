@@ -1,0 +1,11 @@
+flowchart LR
+  T["git tag v*<br/>push"] --> M["macos-latest<br/>Nuitka app → DMG"]
+  T --> W["windows-latest<br/>Nuitka onefile → exe"]
+  T --> L["ubuntu-22.04<br/>Nuitka onefile → AppImage"]
+  M --> S["smoke_test.sh<br/>--version · --serve"]
+  W --> S
+  L --> S
+  M --> N["macos-native<br/>Swift client + core DMG"]
+  L --> X["native window check<br/>22.04 and 24.04"]
+  S --> R["release job<br/>SHA256SUMS.txt<br/>gh release create"]
+  N --> R

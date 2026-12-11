@@ -1,0 +1,16 @@
+[
+{"t": "rectangle", "x": 0, "y": 20, "w": 200, "h": 70, "c": "hero", "text": "launch_chromium", "s": 16, "id": "l"},
+{"t": "diamond", "x": 250, "y": 0, "w": 220, "h": 110, "c": "ask", "text": "Executable\nexists?", "s": 16, "id": "d"},
+{"t": "rectangle", "x": 520, "y": 20, "w": 200, "h": 70, "c": "ok", "text": "Browser up", "s": 16, "id": "ok"},
+{"t": "arrow", "x": 204, "y": 55, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "l", "to": "d"},
+{"t": "arrow", "x": 474, "y": 55, "c": "okzone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "d", "to": "ok"},
+{"t": "text", "x": 495, "y": 28, "s": 16, "c": "ok", "text": "yes", "a": "center"},
+{"t": "rectangle", "x": 250, "y": 190, "w": 220, "h": 70, "c": "blue", "text": "install_chromium\nbundled driver", "s": 16, "id": "i"},
+{"t": "arrow", "x": 360, "y": 114, "c": "line", "sw": 2, "p": [[0, 0], [0, 72]], "from": "d", "to": "i"},
+{"t": "text", "x": 374, "y": 136, "s": 16, "c": "body", "text": "no"},
+{"t": "arrow", "x": 246, "y": 225, "c": "bluezone", "sw": 2, "p": [[0, 0], [-146, 0], [-146, -131]], "from": "i", "to": "l"},
+{"t": "text", "x": 110, "y": 232, "s": 16, "c": "title", "text": "retry once"},
+{"t": "rectangle", "x": 520, "y": 190, "w": 480, "h": 70, "c": "warn", "text": "Install failed: PlaywrightError\n“missing, reinstall failed”", "s": 16, "id": "f"},
+{"t": "arrow", "x": 474, "y": 225, "c": "line", "sw": 2, "p": [[0, 0], [42, 0]], "from": "i", "to": "f"},
+{"t": "rectangle", "x": 0, "y": 300, "w": 1000, "h": 96, "c": "code", "text": "Linux    ~/.local/share/Auto-Keka/ms-playwright\nmacOS    ~/Library/Application Support/Auto-Keka/ms-playwright\nWindows  %LOCALAPPDATA%\\Auto-Keka\\ms-playwright", "s": 16, "a": "left"}
+]

@@ -1,0 +1,20 @@
+[
+{"t": "rectangle", "x": 0, "y": 0, "w": 1000, "h": 92, "c": "code", "text": "base64url(payload) . base64url(Ed25519 signature)\npayload = {n: name, e: email, x: expiry | 0, p: plan, m: machine}", "s": 16, "a": "left"},
+{"t": "diamond", "x": 0, "y": 130, "w": 200, "h": 110, "c": "ask", "text": "Signature\nvalid?", "s": 16, "id": "d1"},
+{"t": "diamond", "x": 250, "y": 130, "w": 200, "h": 110, "c": "ask", "text": "Not\nexpired?", "s": 16, "id": "d2"},
+{"t": "diamond", "x": 500, "y": 130, "w": 200, "h": 110, "c": "ask", "text": "Machine\nmatches?", "s": 16, "id": "d3"},
+{"t": "rectangle", "x": 760, "y": 150, "w": 240, "h": 70, "c": "ok", "text": "licensed:\nmain screen", "s": 16, "id": "ok"},
+{"t": "arrow", "x": 204, "y": 185, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "d1", "to": "d2"},
+{"t": "text", "x": 225, "y": 160, "s": 16, "c": "body", "text": "yes", "a": "center"},
+{"t": "arrow", "x": 454, "y": 185, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "d2", "to": "d3"},
+{"t": "text", "x": 475, "y": 160, "s": 16, "c": "body", "text": "yes", "a": "center"},
+{"t": "arrow", "x": 704, "y": 185, "c": "okzone", "sw": 2, "p": [[0, 0], [52, 0]], "from": "d3", "to": "ok"},
+{"t": "text", "x": 730, "y": 160, "s": 16, "c": "ok", "text": "yes", "a": "center"},
+{"t": "rectangle", "x": 0, "y": 320, "w": 700, "h": 60, "c": "warn", "text": "verify_key → None → license gate in the window", "s": 16, "id": "g"},
+{"t": "arrow", "x": 100, "y": 244, "c": "line", "sw": 2, "p": [[0, 0], [0, 72]]},
+{"t": "arrow", "x": 350, "y": 244, "c": "line", "sw": 2, "p": [[0, 0], [0, 72]]},
+{"t": "arrow", "x": 600, "y": 244, "c": "line", "sw": 2, "p": [[0, 0], [0, 72]]},
+{"t": "text", "x": 114, "y": 268, "s": 16, "c": "body", "text": "no"},
+{"t": "text", "x": 364, "y": 268, "s": 16, "c": "body", "text": "no"},
+{"t": "text", "x": 614, "y": 268, "s": 16, "c": "body", "text": "no"}
+]

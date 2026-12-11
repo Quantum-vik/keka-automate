@@ -1,0 +1,14 @@
+[
+{"t": "rectangle", "x": 0, "y": 10, "w": 220, "h": 70, "c": "user", "text": "Phone browser\nQR in Settings", "s": 16, "id": "ph"},
+{"t": "rectangle", "x": 0, "y": 170, "w": 220, "h": 70, "c": "user", "text": "macOS native\nclient", "s": 16, "id": "mac"},
+{"t": "rectangle", "x": 420, "y": 10, "w": 260, "h": 70, "c": "hero", "text": "Remote server\n0.0.0.0:8377", "s": 16, "id": "rs"},
+{"t": "rectangle", "x": 420, "y": 170, "w": 260, "h": 70, "c": "hero", "text": "--serve sidecar\n127.0.0.1:<auto>", "s": 16, "id": "sc"},
+{"t": "rectangle", "x": 760, "y": 40, "w": 240, "h": 170, "c": "blue", "text": "Same Backend\nGET /api/state\nPOST /api/<op>\nGET /events (SSE)", "s": 16, "id": "be"},
+{"t": "arrow", "x": 224, "y": 45, "c": "bluezone", "sw": 2, "p": [[0, 0], [192, 0]], "from": "ph", "to": "rs"},
+{"t": "text", "x": 320, "y": 92, "s": 16, "c": "body", "text": "?t=token → kt cookie", "a": "center"},
+{"t": "arrow", "x": 224, "y": 205, "c": "bluezone", "sw": 2, "p": [[0, 0], [192, 0]], "from": "mac", "to": "sc"},
+{"t": "text", "x": 320, "y": 252, "s": 16, "c": "body", "text": "sidecar.json\n{port, token, pid}", "a": "center"},
+{"t": "arrow", "x": 684, "y": 45, "c": "bluezone", "sw": 2, "p": [[0, 0], [72, 45]], "from": "rs", "to": "be"},
+{"t": "arrow", "x": 684, "y": 205, "c": "bluezone", "sw": 2, "p": [[0, 0], [72, -45]], "from": "sc", "to": "be"},
+{"t": "text", "x": 420, "y": 300, "s": 16, "c": "title", "text": "Host: Tailscale IP (100.64/10) when up, else LAN IP"}
+]

@@ -1,0 +1,23 @@
+[
+{"t": "text", "x": 0, "y": 0, "s": 18, "c": "body", "text": "BEFORE"},
+{"t": "line", "x": 120, "y": 55, "c": "line", "sw": 2, "p": [[0, 0], [760, 0]]},
+{"t": "line", "x": 500, "y": 55, "c": "warn", "sw": 6, "p": [[0, 0], [380, 0]]},
+{"t": "ellipse", "x": 111, "y": 46, "w": 18, "h": 18, "c": "white"},
+{"t": "ellipse", "x": 491, "y": 46, "w": 18, "h": 18, "c": "white"},
+{"t": "ellipse", "x": 871, "y": 46, "w": 18, "h": 18, "c": "white"},
+{"t": "text", "x": 690, "y": 20, "s": 16, "c": "err", "text": "one forgotten click = a missing day", "a": "center"},
+{"t": "text", "x": 120, "y": 76, "s": 16, "c": "body", "text": "Open Keka,\nclock in by hand", "a": "center"},
+{"t": "text", "x": 500, "y": 76, "s": 16, "c": "body", "text": "Work", "a": "center"},
+{"t": "text", "x": 880, "y": 76, "s": 16, "c": "body", "text": "Remember to\nclock out", "a": "center"},
+{"t": "line", "x": 0, "y": 140, "c": "line", "sw": 1, "p": [[0, 0], [1000, 0]], "dash": "dashed"},
+{"t": "text", "x": 0, "y": 157, "s": 18, "c": "ok", "text": "NOW"},
+{"t": "line", "x": 120, "y": 210, "c": "okzone", "sw": 3, "p": [[0, 0], [760, 0]]},
+{"t": "ellipse", "x": 107, "y": 197, "w": 26, "h": 26, "c": "user"},
+{"t": "ellipse", "x": 347, "y": 197, "w": 26, "h": 26, "c": "blue"},
+{"t": "ellipse", "x": 627, "y": 197, "w": 26, "h": 26, "c": "user"},
+{"t": "ellipse", "x": 860, "y": 190, "w": 40, "h": 40, "c": "ok", "sw": 3},
+{"t": "text", "x": 120, "y": 241, "s": 16, "c": "user", "text": "OS timer\nfires at 09:00", "a": "center"},
+{"t": "text", "x": 360, "y": 241, "s": 16, "c": "body", "text": "App clocks in,\nretries for 2 h", "a": "center"},
+{"t": "text", "x": 640, "y": 241, "s": 16, "c": "user", "text": "OS timer\nfires at 18:00", "a": "center"},
+{"t": "text", "x": 880, "y": 241, "s": 16, "c": "ok", "text": "Clocked out;\nalert on failure", "a": "center"}
+]

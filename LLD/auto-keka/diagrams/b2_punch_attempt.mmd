@@ -1,0 +1,19 @@
+%%{init: {"sequence": {"actorMargin": 120, "wrap": false}}}%%
+sequenceDiagram
+  participant T as OS timer
+  participant A as _punch_once
+  participant B as Chromium
+  participant K as Keka
+  participant D as Data dir
+  T->>A: --punch in --scheduled
+  A->>K: wait_for_network (443, up to 120 s)
+  A->>B: launch_chromium
+  A->>D: session.lock, load session.json
+  B->>K: open attendance page
+  opt sent to the login page
+    B->>K: attempt_relogin (no OTP)
+  end
+  A->>B: other button showing? stop
+  B->>K: click_punch (button, confirm)
+  K-->>B: other button appears (30 s)
+  A->>D: history, save_session, unlock

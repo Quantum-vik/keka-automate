@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Auto-Keka — Low-Level Design</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#57606a; --rule:#d0d7de; --accent:#0b5cad; --tint:#eef4fb; --warn:#9a6700; --warntint:#fff8e5; --code:#f5f7f9; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { font-family: "Noto Sans", "Segoe UI", Helvetica, Arial, sans-serif; color: var(--ink); background: #fff; font-size: 9.3pt; line-height: 1.42; margin: 0; }
+  main { margin: 0 auto; }
+  h1 { font-size: 21pt; margin: 0 0 1.5mm; line-height: 1.15; }
+  h2 { font-size: 13.5pt; margin: 6mm 0 2.5mm; padding: 1.6mm 2.5mm; color: #fff; background: var(--accent); border-radius: 2px; break-after: avoid; }
+  h3 { font-size: 11.2pt; margin: 5mm 0 1.8mm; padding-bottom: 0.8mm; border-bottom: 1px solid var(--rule); color: var(--accent); break-after: avoid; }
+  h4 { font-size: 9.8pt; margin: 3.5mm 0 1.2mm; break-after: avoid; }
+  p { margin: 0 0 2mm; }
+  ul, ol { margin: 0 0 2.2mm; padding-left: 5.5mm; }
+  li { margin: 0 0 0.6mm; }
+  code { font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; font-size: 7.9pt; background: var(--code); padding: 0 1px; border-radius: 2px; }
+  pre { font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; font-size: 7.4pt; line-height: 1.36; background: var(--code); border: 1px solid var(--rule); border-radius: 3px; padding: 2.4mm 3mm; white-space: pre-wrap; word-break: break-word; margin: 0 0 2.6mm; }
+  pre { break-inside: avoid; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  table { width: 100%; border-collapse: collapse; margin: 0.8mm 0 3mm; font-size: 8.1pt; line-height: 1.33; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td { border: 1px solid var(--rule); padding: 1.1mm 1.6mm; vertical-align: top; text-align: left; }
+  th { background: var(--tint); font-weight: 600; }
+  td code, th code { font-size: 7.4pt; }
+  .meta { font-size: 8.4pt; }
+  .meta td:first-child { width: 30mm; font-weight: 600; background: var(--tint); }
+  .sub { font-size: 11pt; color: var(--muted); margin: 0 0 4mm; }
+  .tag { display: inline-block; font-size: 7.4pt; border: 1px solid var(--rule); border-radius: 3px; padding: 0 1.2mm; color: var(--muted); margin-bottom: 2mm; }
+  .lead { font-size: 9.8pt; }
+  .lead:has(+ figure, + table) { break-after: avoid; }
+  .note { border-left: 3px solid var(--accent); background: var(--tint); padding: 1.6mm 2.6mm; margin: 0 0 2.6mm; break-inside: avoid; }
+  .warn { border-left: 3px solid var(--warn); background: var(--warntint); padding: 1.6mm 2.6mm; margin: 0 0 2.6mm; break-inside: avoid; }
+  figure { margin: 1.5mm 0 3.5mm; break-inside: avoid; text-align: center; }
+  figcaption { font-size: 7.9pt; color: var(--muted); margin-top: 1.2mm; }
+  .dia { display: flex; justify-content: center; }
+  .dia svg { max-width: var(--w, 100%); max-height: var(--h, 225mm); width: auto; height: auto; }
+  .dia[style*="--h"] svg { height: var(--h); }
+  .dia[style*="--w"] svg { width: var(--w); }
+  .split { display: grid; grid-template-columns: var(--left, 70mm) 1fr; gap: 5mm; align-items: start; break-inside: avoid; }
+  .split figure { margin-top: 0; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  .toc { columns: 2; column-gap: 8mm; font-size: 8.6pt; margin-top: 1mm; }
+  .toc .part { font-weight: 700; color: var(--accent); margin: 1.6mm 0 0.6mm; break-after: avoid; }
+  .toc .row { display: flex; gap: 2mm; break-inside: avoid; line-height: 1.5; }
+  .toc .row a { color: var(--ink); text-decoration: none; }
+  .toc .row .dots { flex: 1; border-bottom: 1px dotted #9aa4ae; transform: translateY(-1.2mm); }
+  .toc .pg { min-width: 5mm; text-align: right; color: var(--muted); }
+  .uml-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2.6mm; margin: 1mm 0 3mm; }
+  .uml { border: 1px solid #8c959f; border-radius: 2px; font-size: 7.4pt; line-height: 1.32; break-inside: avoid; background: #fff; }
+  .uml .hd { background: var(--tint); border-bottom: 1px solid #8c959f; text-align: center; padding: 1mm; }
+  .uml .hd .st { display: block; font-style: italic; color: var(--muted); font-size: 6.8pt; }
+  .uml .hd b { font-size: 8.2pt; }
+  .uml.opt .hd { background: #f3f4f6; }
+  .uml ul { list-style: none; padding: 1.2mm 1.8mm; margin: 0; }
+  .uml li { margin: 0 0 0.4mm; font-family: "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace; font-size: 6.8pt; }
+</style>
+</head>
+<body>
+<main>
+<div class="tag">Engineering Tech Spec · Low-Level Design (LLD)</div>
+<h1>Auto-Keka — Low-Level Design</h1>
+<div class="sub">A desktop app that clocks in and out of Keka HR on a schedule · components, flows, data, install and release</div>
+<table class="meta">
+  <tr><td>Ticket</td><td>None (whole-repository LLD)</td><td style="width:26mm;font-weight:600;background:var(--tint)">Status</td><td>Describes v1.0.23 as built</td></tr>
+  <tr><td>Repository</td><td>Quantum-vik/keka-automate · <code>main</code> @ <code>f20526f</code></td><td style="font-weight:600;background:var(--tint)">Date</td><td>05 Dec 2026</td></tr>
+  <tr><td>Author</td><td>Vikrant Singh</td><td style="font-weight:600;background:var(--tint)">Audience</td><td>Developers, reviewers, maintainers</td></tr>
+  <tr><td>LLD covers</td><td colspan="3">Components and entry points, the punch, login and watchdog flows, the browser, the window and its bridge, remote access, licensing, scheduling, install, build, release and CI</td></tr>
+  <tr><td>Data covers</td><td colspan="3">The per-user data files (no database): their fields, writers, readers and write safety</td></tr>
+</table>
+
+<h4 style="margin-top:2mm">Contents</h4>
+<div class="toc">
+  <div class="part">Part A — Overview</div>
+  <div class="row"><a href="#s1">1. What this document is about</a><span class="dots"></span><span class="pg" data-for="s1"></span></div>
+  <div class="row"><a href="#s2">2. Components</a><span class="dots"></span><span class="pg" data-for="s2"></span></div>
+  <div class="row"><a href="#s3">3. Entry points</a><span class="dots"></span><span class="pg" data-for="s3"></span></div>
+  <div class="part">Part B — Runtime flows</div>
+  <div class="row"><a href="#s4">4. A scheduled punch</a><span class="dots"></span><span class="pg" data-for="s4"></span></div>
+  <div class="row"><a href="#s5">5. One punch attempt</a><span class="dots"></span><span class="pg" data-for="s5"></span></div>
+  <div class="row"><a href="#s6">6. Clicking and confirming</a><span class="dots"></span><span class="pg" data-for="s6"></span></div>
+  <div class="row"><a href="#s7">7. Login, captcha and OTP</a><span class="dots"></span><span class="pg" data-for="s7"></span></div>
+  <div class="row"><a href="#s8">8. Background jobs</a><span class="dots"></span><span class="pg" data-for="s8"></span></div>
+  <div class="row"><a href="#s9">9. The browser</a><span class="dots"></span><span class="pg" data-for="s9"></span></div>
+  <div class="part">Part C — App and interfaces</div>
+  <div class="row"><a href="#s10">10. Window and JS bridge</a><span class="dots"></span><span class="pg" data-for="s10"></span></div>
+  <div class="row"><a href="#s11">11. Remote access and the sidecar</a><span class="dots"></span><span class="pg" data-for="s11"></span></div>
+  <div class="row"><a href="#s12">12. Licensing</a><span class="dots"></span><span class="pg" data-for="s12"></span></div>
+  <div class="part">Part D — Data</div>
+  <div class="row"><a href="#s13">13. Data files</a><span class="dots"></span><span class="pg" data-for="s13"></span></div>
+  <div class="row"><a href="#s14">14. Configuration</a><span class="dots"></span><span class="pg" data-for="s14"></span></div>
+  <div class="part">Part E — Install, schedule, ship</div>
+  <div class="row"><a href="#s15">15. Scheduling on each OS</a><span class="dots"></span><span class="pg" data-for="s15"></span></div>
+  <div class="row"><a href="#s16">16. Source install</a><span class="dots"></span><span class="pg" data-for="s16"></span></div>
+  <div class="row"><a href="#s17">17. Build and release</a><span class="dots"></span><span class="pg" data-for="s17"></span></div>
+  <div class="row"><a href="#s18">18. CI checks</a><span class="dots"></span><span class="pg" data-for="s18"></span></div>
+  <div class="row"><a href="#s19">19. Known limits</a><span class="dots"></span><span class="pg" data-for="s19"></span></div>
+</div>
+
+<h2>Part A — Overview</h2>
+<h3 id="s1">1. What this document is about</h3>
+<p class="lead">Auto-Keka clocks a user in and out of Keka HR on a weekday schedule, with no click from them. The OS scheduler starts the app at the set times, a headless browser does the punch, and failures are retried and reported. This document describes how the code in <code>keka-automate</code> does that, as of v1.0.23.</p>
+<figure>
+<div class="dia" data-src="a1_before_now.draw.json" style="--h:62mm"></div>
+<figcaption>Figure A1 — Before: punches by hand, a forgotten one is a missing day. Now: OS timers start the app, which punches and retries.</figcaption>
+</figure>
+<h4>Summary</h4>
+<ul>
+<li><b>Scheduled by the OS.</b> systemd timers, launchd agents or Task Scheduler run <code>--punch in|out --scheduled</code> at the set times, Monday to Friday, and <code>--check</code> every 6 hours.</li>
+<li><b>Punches through a real browser.</b> Playwright drives headless Chromium on the Keka attendance page with a saved session, and confirms the punch landed.</li>
+<li><b>Signs itself back in.</b> Password plus a captcha read by tesseract; an email OTP only when the device pass has expired.</li>
+<li><b>Retries, then tells you.</b> A failed scheduled punch is retried every 15 minutes for up to 2 hours, with one notification and a banner.</li>
+<li><b>One app, three faces.</b> A pywebview window, a phone page over the LAN or Tailscale, and a native macOS menu-bar client, all on one backend.</li>
+<li><b>Shipped as binaries.</b> Nuitka builds for macOS, Windows and Linux, unlocked by an offline Ed25519 license key.</li>
+</ul>
+
+<h3 id="s2">2. Components</h3>
+<p class="lead">Two Python modules hold almost everything: <code>keka_common.py</code> does the work (punch, login, schedules, data) and <code>keka_ui.py</code> is the app around it (window, bridge, remote server, CLI).</p>
+<figure>
+<div class="dia" data-src="a2_components.draw.json"></div>
+<figcaption>Figure A2 — Who does what: the OS starts the CLI, people use the window or the remote server, and only the core talks to Keka.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:42mm">File</th><th>Role</th><th style="width:16mm">Lines</th></tr></thead>
+<tbody>
+<tr><td><code>keka_common.py</code></td><td>Config, data files, scheduler install, login and OCR, session lock, history, time off, status probe, the punch</td><td>2234</td></tr>
+<tr><td><code>keka_ui.py</code></td><td>CLI dispatch, pywebview window, <code>Api</code> bridge, <code>Backend</code> threads, remote and sidecar HTTP server</td><td>1299</td></tr>
+<tr><td><code>ui/index.html</code></td><td>The whole UI: status, week, activity, settings, onboarding, license gate</td><td>1628</td></tr>
+<tr><td><code>keka_check.py</code></td><td>Watchdog: missing clock-out reminder, device-pass expiry prompt</td><td>182</td></tr>
+<tr><td><code>license.py</code></td><td>Offline license check and machine id</td><td>135</td></tr>
+<tr><td><code>keka_setup.py</code>, <code>keka_doctor.py</code></td><td>Visible-browser first login; read-only health report</td><td>100, 152</td></tr>
+<tr><td><code>macos/Sources/AutoKeka/</code></td><td>Swift menu-bar client that drives the Python core as a sidecar</td><td>~1000</td></tr>
+</tbody></table>
+
+<h3 id="s3">3. Entry points</h3>
+<p class="lead">Every way in goes through <code>keka_ui.main()</code>. The cheap flags are handled first, so they double as the release smoke test.</p>
+<table>
+<thead><tr><th style="width:52mm">Command</th><th>What runs</th></tr></thead>
+<tbody>
+<tr><td><code>Auto-Keka</code> (no args)</td><td>Repairs a missing watchdog schedule, then <code>run_native()</code>; any error falls back to <code>run_browser()</code> on 127.0.0.1</td></tr>
+<tr><td><code>--punch in|out [--scheduled]</code></td><td><code>run_punch()</code>, logging to <code>keka_punch_in.log</code> / <code>keka_punch_out.log</code></td></tr>
+<tr><td><code>--check</code></td><td><code>keka_check.main()</code>, the watchdog</td></tr>
+<tr><td><code>--serve [port] [--exit-with-parent]</code></td><td>The local sidecar for the macOS client; writes <code>sidecar.json</code></td></tr>
+<tr><td><code>--machine-id</code></td><td>Prints this machine's license id</td></tr>
+<tr><td><code>--version</code>, <code>--app-path</code>, <code>--help</code></td><td>Version, real launcher path (AppImage, onefile or app), usage</td></tr>
+</tbody></table>
+<p>Source installs run <code>keka_punch_in.py</code> and <code>keka_punch_out.py</code> with the venv Python instead of <code>--punch</code>. Compiled builds are detected with <code>FROZEN = "__compiled__" in globals()</code>.</p>
+
+<h2>Part B — Runtime flows</h2>
+<h3 id="s4">4. A scheduled punch</h3>
+<p class="lead"><code>run_punch()</code> first decides whether to punch at all, then retries a failing punch until it lands, the user steps in, or time runs out.</p>
+<figure>
+<div class="dia" data-src="b1_punch_gates.draw.json"></div>
+<figcaption>Figure B1 — Three gates, then the attempt; a failure loops back every 15 minutes.</figcaption>
+</figure>
+<ul>
+<li><b>Gates.</b> Paused (<code>paused.flag</code>) or a day off (<code>timeoff.json</code>: leave, holiday or wfh) skip with a history entry. Scheduled runs also need a weekday and the action's window: clock-in from the in time until the out time, clock-out from the out time until midnight.</li>
+<li><b>Catch-up.</b> Timers fire missed runs after sleep. A punch more than 2 minutes late is logged as a catch-up; one outside its window is not done.</li>
+<li><b>Retries.</b> Up to 9 attempts, 15 minutes apart, within 2 hours; clock-in also stops before the out time. Each wait re-checks the gates and stops if the user punched by hand. Exit code 2 (an OTP or tesseract is needed) stops at once.</li>
+<li><b>One alert.</b> Failures are held and sent as one notification with the retry plan, and a final one if it gives up. Manual punches make one attempt.</li>
+</ul>
+
+<h3 id="s5">5. One punch attempt</h3>
+<p class="lead"><code>_punch_once()</code> opens the attendance page with the saved session, makes sure it isn't punching twice, clicks, and only records a punch Keka has confirmed.</p>
+<figure>
+<div class="dia" data-src="b2_punch_attempt.mmd" style="--w:182mm"></div>
+<figcaption>Figure B2 — One attempt: the browser starts before the lock is taken, and history is written only after Keka shows the other button.</figcaption>
+</figure>
+<div class="note"><b>No double punch.</b> If the page already shows the opposite button, the run records “Already clocked in — no double-punch” and stops. A retry after a punch that did land therefore finishes cleanly.</div>
+<p>Missing credentials or <code>session.json</code> exit with 2. A bounced session that needs an OTP takes an <code>_expired_</code> screenshot and exits with 2; other failures exit with 1 and the retry loop takes over.</p>
+
+<h3 id="s6">6. Clicking and confirming</h3>
+<p class="lead">Keka's punch is two clicks: a “Web Clock-In” or “Web Clock-out” button, then a red confirm button. Each click gets 5 seconds; a click blocked by something on top is sent to the element directly.</p>
+<figure>
+<div class="dia" data-src="b3_click.draw.json"></div>
+<figcaption>Figure B3 — <code>click_punch</code> and <code>_click</code>: only an overlay triggers <code>dispatch_event</code>; a disabled button is never forced.</figcaption>
+</figure>
+<ul>
+<li><b>Selectors.</b> Primary: <code>a</code> or <code>button</code> with “Web Clock-In/out”, then “Web Check-in/out”, “Punch In/Out”. Confirm: exact text “Clock-In”, “Clock In”, “Clock-out” or “Clock Out”.</li>
+<li><b>Overlay fallback.</b> When Playwright reports that another element “intercepts pointer events” (a Keka announcement modal), <code>_click</code> logs it and fires <code>dispatch_event("click")</code> with a 1-second limit.</li>
+<li><b>Proof.</b> The punch counts only when the opposite button appears within 30 s, or after one reload. Otherwise an <code>_unconfirmed_</code> screenshot is taken and the attempt fails.</li>
+</ul>
+
+<h3 id="s7">7. Login, captcha and OTP</h3>
+<p class="lead">Keka's login is password plus an image captcha, and an email OTP when the browser isn't remembered. The app reads the captcha itself, so only the OTP ever needs a person.</p>
+<figure>
+<div class="dia" data-src="b4_login.mmd" style="--h:150mm"></div>
+<figcaption>Figure B4 — <code>submit_credentials</code> retries the captcha up to 12 times; the OTP step runs only on <code>SendCode</code>/<code>VerifyCode</code>.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:50mm">Credential</th><th>Where</th><th>Life and use</th></tr></thead>
+<tbody>
+<tr><td>Device pass <code>Identity.TwoFactorRememberMe</code></td><td>Cookie in <code>session.json</code></td><td>About 14 days (per comments; the code reads the real expiry). While valid, no OTP is asked</td></tr>
+<tr><td>Login cookie <code>.AspNetCore.Identity.Application</code></td><td>Cookie on <code>app.keka.com</code></td><td>About 16 h from the last password login; not extended by use</td></tr>
+<tr><td>Access token</td><td><code>localStorage</code> JWT</td><td><code>session_health()</code> reads its <code>exp</code></td></tr>
+</tbody></table>
+<p>OCR: the base64 captcha is composited on white, thresholded at 230, scaled 4×, and read with tesseract <code>--psm 7 --oem 1</code> limited to A–Z and 0–9. A punch that lands on the login page runs <code>attempt_relogin</code> (no OTP); the window's Refresh runs <code>interactive_login</code>, which can ask for the OTP.</p>
+
+<h3 id="s8">8. Background jobs</h3>
+<p class="lead">Besides the two punches, four jobs keep the session healthy and the user informed: two run from the OS timer, two only while the window is open.</p>
+<figure>
+<div class="dia" data-src="b5_jobs.draw.json"></div>
+<figcaption>Figure B5 — Jobs: what triggers each, what it runs, and what the user sees.</figcaption>
+</figure>
+<ul>
+<li><b>Watchdog</b> (<code>keka_check.py</code>, every 6 h). Reminds once a day about a weekday with a clock-in but no clock-out (up to 3 days back). When the device pass has 3 days or less, it asks with a dialog and opens the app to sign in again.</li>
+<li><b>Status probe</b> (<code>get_status</code>, every 900 s). Loads the page headless and answers <code>in</code>, <code>out</code>, <code>dead</code> or <code>ratelimited</code>. On HTTP 429 the wait doubles up to 1 hour; a dead session gets one silent re-login.</li>
+<li><b>Update check</b> (every 12 h). Reads the latest GitHub release; the app shows a banner and links to it but never updates itself.</li>
+</ul>
+
+<h3 id="s9">9. The browser</h3>
+<p class="lead">The app keeps its own Chromium in a private folder, and repairs it when it goes missing, so another tool's <code>playwright install</code> can no longer break a punch.</p>
+<figure>
+<div class="dia" data-src="b6_browser_heal.draw.json"></div>
+<figcaption>Figure B6 — <code>launch_chromium</code> reinstalls once when the executable is missing; every launch site uses it.</figcaption>
+</figure>
+<p>The folder is pinned with <code>os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", …)</code> before Playwright is imported; an explicit value (the RPM launcher sets one) still wins. <code>chromium_installed()</code> asks the driver once for the executable path, then only checks the path still exists, so a browser deleted while the app runs is noticed.</p>
+<div class="note"><b>Why a private folder.</b> Playwright's shared cache is cleaned on every <code>playwright install</code>, keeping only builds referenced by a live install. The compiled app runs from a temporary folder, so its builds always looked unused and were deleted (the Nov 10 incident fixed in v1.0.22).</div>
+
+<h2>Part C — App and interfaces</h2>
+<h3 id="s10">10. Window and JS bridge</h3>
+<p class="lead">The window is one HTML page in pywebview. The page calls Python through <code>Api</code>, and Python pushes state and log lines back with <code>evaluate_js</code>.</p>
+<figure>
+<div class="dia" data-src="c1_bridge.draw.json"></div>
+<figcaption>Figure C1 — Calls go in through <code>Api</code>; state, logs and OTP prompts come back as events.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:56mm">Bridge methods</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>get_state</code></td><td>Full snapshot: clocked in, schedule, week, activity, device-pass days, failure banner, update, license</td></tr>
+<tr><td><code>clock_in</code>, <code>clock_out</code>, <code>refresh_session</code>, <code>submit_otp</code></td><td>Manual punch (one at a time, <code>_pw_lock</code>), sign-in, OTP answer</td></tr>
+<tr><td><code>save_creds</code>, <code>apply_schedule</code>, <code>install_deps</code>, <code>finish_onboarding</code></td><td>Account, times, browser and OCR install, desktop entry and autostart</td></tr>
+<tr><td><code>add_timeoff</code>, <code>set_pause</code>, <code>export_csv</code>, <code>check_update</code></td><td>Days off, pause switch, history export, update check</td></tr>
+<tr><td><code>activate_license</code>, <code>remote_info</code>, <code>win_*</code></td><td>License key, phone link and QR, frameless window controls</td></tr>
+</tbody></table>
+<p>The page gates itself in order: license, then dependencies, then the onboarding wizard. Only one window runs: the first process binds <code>instance.sock</code>, and a second launch sends it <code>focus</code> and exits.</p>
+
+<h3 id="s11">11. Remote access and the sidecar</h3>
+<p class="lead">The same backend is served over HTTP twice: to a phone on the network, and to the macOS native client on localhost. Both serve <code>ui/index.html</code> with a small shim that turns bridge calls into <code>fetch</code> and events into server-sent events.</p>
+<figure>
+<div class="dia" data-src="c2_remote.draw.json"></div>
+<figcaption>Figure C2 — Two doors to one backend, both behind the token in <code>remote_token</code>.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:40mm">Route</th><th>Auth</th><th>Does</th></tr></thead>
+<tbody>
+<tr><td><code>GET /</code></td><td>token</td><td>Page with the shim; sets cookie <code>kt</code></td></tr>
+<tr><td><code>GET /api/state</code></td><td>token</td><td>State snapshot</td></tr>
+<tr><td><code>GET /events</code></td><td>token</td><td>SSE stream, ping every 15 s</td></tr>
+<tr><td><code>POST /api/&lt;op&gt;</code></td><td>token</td><td>clock_in, clock_out, refresh, submit_otp, schedule, time off, pause, license, export…</td></tr>
+<tr><td><code>GET /icon.png</code></td><td>none</td><td>App icon</td></tr>
+</tbody></table>
+<div class="warn"><b>Token only.</b> The phone server listens on <code>0.0.0.0:8377</code> over plain HTTP. The token (<code>token_urlsafe(16)</code>, mode 0600) is the only check: no origin check, no license check on the routes.</div>
+
+<h3 id="s12">12. Licensing</h3>
+<p class="lead">A license key is a signed claim checked offline against a public key built into the app. A key can be locked to one machine.</p>
+<figure>
+<div class="dia" data-src="c3_license.draw.json"></div>
+<figcaption>Figure C3 — <code>verify_key</code>: signature, expiry, machine; any “no” shows the license gate.</figcaption>
+</figure>
+<ul>
+<li><b>Machine id</b> = first 16 hex characters of SHA-256 of <code>IOPlatformUUID</code> (macOS), <code>MachineGuid</code> (Windows) or <code>/etc/machine-id</code> (Linux). An unreadable id never matches a locked key.</li>
+<li><b>Stored</b> in <code>license.key</code> (0600), with <code>KEKA_LICENSE</code> as a fallback.</li>
+<li><b>Minted</b> by the seller-only <code>tools/gen_license.py</code> with the private key, which is git-ignored and never shipped.</li>
+</ul>
+<div class="warn"><b>The gate is in the window only.</b> <code>run_punch</code>, the scheduler and the HTTP routes don't check the license, so scheduled punches keep running without one. There is no revocation: a key works until its expiry, forever if it has none.</div>
+
+<h2>Part D — Data</h2>
+<h3 id="s13">13. Data files</h3>
+<p class="lead">All state lives in small files in one per-user folder; there is no database. Secrets are written to a temporary file, set to mode 0600 and moved into place.</p>
+<figure>
+<div class="dia" data-src="d1_data_files.draw.json"></div>
+<figcaption>Figure D1 — The data files and their fields; the dashed line marks the same token in two files.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:38mm">File</th><th>Written by</th><th>Safety</th></tr></thead>
+<tbody>
+<tr><td><code>session.json</code></td><td><code>save_session</code> after a login or punch</td><td>.tmp, 0600, <code>os.replace</code>; only saved while holding <code>session.lock</code></td></tr>
+<tr><td><code>session.lock</code></td><td><code>_acquire_session_lock</code> (punch 120 s, login 60 s)</td><td><code>flock</code> / <code>msvcrt</code>; on timeout the caller goes on unlocked and doesn't save</td></tr>
+<tr><td><code>.env</code></td><td><code>update_env</code> (settings, onboarding)</td><td>.tmp, 0600, replace</td></tr>
+<tr><td><code>logs/history.jsonl</code></td><td><code>log_history</code></td><td>Append, 0600; bad lines skipped</td></tr>
+<tr><td><code>timeoff.json</code>, <code>paused.flag</code>, <code>failure_dismissed</code></td><td>UI actions</td><td>Replace; read errors fail open</td></tr>
+<tr><td><code>remote_token</code>, <code>sidecar.json</code>, <code>instance.sock</code></td><td><code>keka_ui</code></td><td>0600; sidecar file removed on exit</td></tr>
+</tbody></table>
+<p>The folder is <code>~/.local/share/Auto-Keka</code> (or <code>$XDG_DATA_HOME</code>) on Linux, <code>~/Library/Application Support/Auto-Keka</code> on macOS and <code>%APPDATA%\Auto-Keka</code> on Windows. Logs are under <code>logs/</code>; only <code>auto-keka.log</code> rotates (1 MB × 3).</p>
+
+<h3 id="s14">14. Configuration</h3>
+<p class="lead">Settings are a handful of keys in <code>.env</code>; the app writes them from the UI.</p>
+<table>
+<thead><tr><th style="width:52mm">Key</th><th style="width:44mm">Default</th><th>Use</th></tr></thead>
+<tbody>
+<tr><td><code>KEKA_BASE_URL</code></td><td><code>https://&lt;company-name&gt;.keka.com</code></td><td>Tenant; attendance page is <code>/#/me/attendance/logs</code></td></tr>
+<tr><td><code>KEKA_EMAIL</code>, <code>KEKA_PASSWORD</code></td><td>empty</td><td>Login; an environment variable wins over <code>.env</code></td></tr>
+<tr><td><code>KEKA_IN_TIME</code>, <code>KEKA_OUT_TIME</code></td><td><code>09:00</code>, <code>18:00</code></td><td>Schedule; read from <code>.env</code> only</td></tr>
+<tr><td><code>KEKA_ONBOARDED</code></td><td>unset</td><td><code>1</code> once the wizard is done</td></tr>
+<tr><td><code>KEKA_REMOTE_PORT</code></td><td><code>8377</code></td><td>Phone server port</td></tr>
+<tr><td><code>KEKA_SCHEDULER</code></td><td>unset</td><td><code>cron</code> forces cron over systemd</td></tr>
+<tr><td><code>PLAYWRIGHT_BROWSERS_PATH</code></td><td>private folder</td><td>Browser location (section 9)</td></tr>
+</tbody></table>
+
+<h2>Part E — Install, schedule, ship</h2>
+<h3 id="s15">15. Scheduling on each OS</h3>
+<p class="lead">The app installs native OS jobs: two weekday punches at the user's times and a watchdog every 6 hours. Compiled builds write them from Python; source installs use the scripts in <code>scheduling/</code>.</p>
+<figure>
+<div class="dia" data-src="e1_day.draw.json"></div>
+<figcaption>Figure E1 — A weekday with the default times: punch windows with their retries, the 6-hourly watchdog, and the probes while the window is open.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:22mm">OS</th><th>Punch jobs</th><th>Watchdog</th></tr></thead>
+<tbody>
+<tr><td>Linux</td><td>systemd user timers <code>keka-punch-in</code>, <code>keka-punch-out</code>: <code>OnCalendar=Mon..Fri HH:MM</code>, <code>Persistent=true</code>; cron fallback</td><td><code>keka-check</code>, <code>00/6:00</code>; <code>enable-linger</code> tried</td></tr>
+<tr><td>macOS</td><td>LaunchAgents <code>com.keka.punchin</code>, <code>com.keka.punchout</code>, Weekday 1–5</td><td><code>com.keka.reauth</code>, every 21600 s and at load</td></tr>
+<tr><td>Windows</td><td>Tasks <code>\Keka\PunchIn</code>, <code>\Keka\PunchOut</code>, weekly Mon–Fri</td><td><code>\Keka\Reauth</code> every 6 h, <code>ReauthLogon</code> at logon</td></tr>
+</tbody></table>
+<p>Saving new times rewrites the jobs in place. On start, a compiled app re-adds the watchdog if the punch jobs exist without it. There is no remove: pausing or days off stop the punches.</p>
+
+<h3 id="s16">16. Source install</h3>
+<p class="lead"><code>setup.sh</code> and <code>setup.ps1</code> install from source in three phases; the app runs the heavy phase from its setup screen.</p>
+<figure>
+<div class="dia" data-src="e2_install.draw.json"></div>
+<figcaption>Figure E2 — The three phases; the launchers run <code>bootstrap</code>, which runs the light phase behind a splash when the venv is missing.</figcaption>
+</figure>
+<ul>
+<li><b>Light.</b> Creates <code>.venv</code> and installs <code>requirements.txt</code>. On Linux, <code>link_system_gi</code> symlinks the distro's PyGObject into the venv so the native window works.</li>
+<li><b>Heavy.</b> Chromium into the private folder, tesseract (brew, apt, dnf, pacman, zypper or winget) and WebKitGTK on Linux. Without a terminal, sudo steps are listed for the user instead of asked.</li>
+<li><b>Final.</b> Writes <code>.env</code>, runs the visible-browser login (<code>keka_setup.py</code>) and installs the schedule.</li>
+</ul>
+
+<h3 id="s17">17. Build and release</h3>
+<p class="lead">Pushing a <code>v*</code> tag builds a compiled app for each OS with Nuitka, tests it, and publishes binaries only.</p>
+<figure>
+<div class="dia" data-src="e3_release.mmd" style="--w:182mm"></div>
+<figcaption>Figure E3 — <code>release.yml</code>: three builds, smoke tests, the native-window check and the native macOS client, then one release.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:52mm">Asset</th><th>Built on, how</th></tr></thead>
+<tbody>
+<tr><td><code>Auto-Keka-x86_64.AppImage</code></td><td>ubuntu-22.04 (glibc 2.35), onefile; GTK and font libraries left to the system</td></tr>
+<tr><td><code>Auto-Keka.exe</code></td><td>windows-latest, onefile, no console</td></tr>
+<tr><td><code>Auto-Keka-macos.dmg</code></td><td>macos-latest, app bundle; signed and notarized when the secrets exist</td></tr>
+<tr><td><code>Auto-Keka-macos-native.dmg</code></td><td>Swift client with the compiled core inside; ad-hoc signed</td></tr>
+<tr><td><code>SHA256SUMS.txt</code></td><td>Checksums of every asset</td></tr>
+</tbody></table>
+<p>The version comes from <code>APP_VERSION</code> in <code>keka_common.py</code>, which is also what the update check compares. Nuitka is pinned to 4.2.2. The smoke test runs <code>--version</code>, <code>--app-path</code> and <code>--serve</code>, then requests <code>/api/state</code>.</p>
+
+<h3 id="s18">18. CI checks</h3>
+<p class="lead">Every push and pull request runs the installer on all three OSes plus static checks; release builds run only on tags or packaging changes.</p>
+<table>
+<thead><tr><th style="width:44mm">Job</th><th>Checks</th></tr></thead>
+<tbody>
+<tr><td>installer (3 OSes)</td><td><code>setup.sh --no-login --no-schedule</code> (or <code>setup.ps1</code>), <code>py_compile</code> of every file, a smoke script (OCR, escaping, <code>.env</code> with BOM), the native window on Linux, then <code>pytest tests/</code></td></tr>
+<tr><td>shell-lint</td><td><code>bash -n</code> and <code>shellcheck -S error</code> on the shell scripts</td></tr>
+<tr><td>powershell</td><td>Parse check, PSScriptAnalyzer, the ScheduledTasks arguments, <code>setup.ps1 -Help</code></td></tr>
+<tr><td>macos-client</td><td><code>swift build -c release</code></td></tr>
+</tbody></table>
+<div class="warn"><b>ubuntu-latest is now Ubuntu 26.04.</b> CI's venv uses Python 3.12 from <code>setup-python</code>, and the system PyGObject on 26.04 is built for a different Python. So <code>link_system_gi</code> can't link it and the native-window assertion fails. Release builds pin ubuntu-22.04 and are not affected.</div>
+
+<h3 id="s19">19. Known limits</h3>
+<p class="lead">The design as built, with the edges a maintainer should know before changing it.</p>
+<table>
+<thead><tr><th style="width:46mm">Area</th><th>Limit</th></tr></thead>
+<tbody>
+<tr><td>Rate limiting</td><td>Only the status probe handles HTTP 429; the punch, the watchdog and setup don't look for it</td></tr>
+<tr><td>Session lock</td><td>Taken only by the punch and the window's login; <code>keka_setup.py</code> saves without it. A timed-out lock lets the caller go on unlocked (without saving)</td></tr>
+<tr><td>Licensing</td><td>Checked in the window only; offline, so no revocation</td></tr>
+<tr><td>Remote server</td><td>Plain HTTP on all interfaces, token only, non-constant-time compare</td></tr>
+<tr><td>Single instance</td><td>Uses an AF_UNIX socket; skipped where Python has none</td></tr>
+<tr><td>Schedules</td><td>No uninstall; pause or days off instead</td></tr>
+<tr><td>Session lifetimes</td><td>14-day device pass and 16-hour login cookie come from comments; the code reads real expiries</td></tr>
+<tr><td>Dependencies</td><td><code>requirements.txt</code> is unpinned; so is appimagetool</td></tr>
+</tbody></table>
+</main>
+</body>
+</html>

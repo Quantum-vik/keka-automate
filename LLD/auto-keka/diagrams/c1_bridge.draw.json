@@ -1,0 +1,10 @@
+[
+{"t": "rectangle", "x": 0, "y": 0, "w": 280, "h": 260, "c": "white", "text": "ui/index.html\n\nstatus hero · week\nactivity · banners\nsettings · wizard\nlicense gate", "s": 16, "id": "ui"},
+{"t": "rectangle", "x": 360, "y": 70, "w": 260, "h": 120, "c": "blue", "text": "Api (js_api)\nwindow.pywebview\n.api.*", "s": 16, "id": "api"},
+{"t": "rectangle", "x": 700, "y": 0, "w": 300, "h": 260, "c": "hero", "text": "Backend\n\n_status_refresher\n  every 900 s\n_update_checker 12 h\n_pw_lock: one punch\nemit → push_state", "s": 16, "id": "be"},
+{"t": "arrow", "x": 284, "y": 100, "c": "bluezone", "sw": 2, "p": [[0, 0], [72, 0]], "from": "ui", "to": "api"},
+{"t": "text", "x": 320, "y": 60, "s": 16, "c": "body", "text": "clock_in()", "a": "center"},
+{"t": "arrow", "x": 624, "y": 130, "c": "bluezone", "sw": 2, "p": [[0, 0], [72, 0]], "from": "api", "to": "be"},
+{"t": "arrow", "x": 850, "y": 264, "c": "aizone", "sw": 2, "p": [[0, 0], [0, 46], [-710, 46], [-710, 0]], "from": "be", "to": "ui", "dash": "dashed"},
+{"t": "text", "x": 495, "y": 318, "s": 16, "c": "ai", "text": "evaluate_js: KekaUI.onState · onLog · onOtpRequired", "a": "center"}
+]

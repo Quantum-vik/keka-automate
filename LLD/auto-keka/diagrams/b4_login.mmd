@@ -1,0 +1,11 @@
+flowchart TD
+  A["goto_login_form"] --> B["ocr_captcha<br/>tesseract psm 7"]
+  B --> C{"5 characters?"}
+  C -- no --> A
+  C -- yes --> D["fill email, password,<br/>captcha · Login"]
+  D --> E{"still on<br/>KekaLogin?"}
+  E -- "yes, up to 12 tries" --> A
+  E -- no --> F{"SendCode or<br/>VerifyCode?"}
+  F -- no --> G["save_session"]
+  F -- yes --> H["email OTP<br/>up to 3 tries"]
+  H --> G

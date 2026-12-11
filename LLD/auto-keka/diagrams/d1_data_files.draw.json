@@ -1,0 +1,22 @@
+[
+{"t": "rectangle", "x": 0, "y": 0, "w": 300, "h": 146, "c": "white", "id": "session_json", "sharp": 1},
+{"t": "rectangle", "x": 0, "y": 0, "w": 300, "h": 34, "c": "hero", "text": "session.json", "s": 16, "sharp": 1},
+{"t": "text", "x": 10, "y": 42, "s": 16, "c": "body", "text": "cookies[]  (Keka)\norigins[].localStorage\n  access_token (JWT)\nwritten by save_session"},
+{"t": "rectangle", "x": 350, "y": 0, "w": 300, "h": 146, "c": "white", "id": "_env", "sharp": 1},
+{"t": "rectangle", "x": 350, "y": 0, "w": 300, "h": 34, "c": "blue", "text": ".env", "s": 16, "sharp": 1},
+{"t": "text", "x": 360, "y": 42, "s": 16, "c": "body", "text": "KEKA_BASE_URL\nKEKA_EMAIL\nKEKA_PASSWORD\nKEKA_IN_TIME / OUT_TIME"},
+{"t": "rectangle", "x": 700, "y": 0, "w": 300, "h": 146, "c": "white", "id": "logs_history_jsonl", "sharp": 1},
+{"t": "rectangle", "x": 700, "y": 0, "w": 300, "h": 34, "c": "blue", "text": "logs/history.jsonl", "s": 16, "sharp": 1},
+{"t": "text", "x": 710, "y": 42, "s": 16, "c": "body", "text": "ts   epoch ms\ntime · date\nkind in | out | info\nmsg"},
+{"t": "rectangle", "x": 0, "y": 210, "w": 300, "h": 122, "c": "white", "id": "timeoff_json", "sharp": 1},
+{"t": "rectangle", "x": 0, "y": 210, "w": 300, "h": 34, "c": "blue", "text": "timeoff.json", "s": 16, "sharp": 1},
+{"t": "text", "x": 10, "y": 252, "s": 16, "c": "body", "text": "date  YYYY-MM-DD\nkind  leave|holiday|wfh\nnote  ≤ 80 chars"},
+{"t": "rectangle", "x": 350, "y": 210, "w": 300, "h": 98, "c": "white", "id": "license_key", "sharp": 1},
+{"t": "rectangle", "x": 350, "y": 210, "w": 300, "h": 34, "c": "ai", "text": "license.key", "s": 16, "sharp": 1},
+{"t": "text", "x": 360, "y": 252, "s": 16, "c": "body", "text": "payload.signature\n(n, e, x, p, m)"},
+{"t": "rectangle", "x": 700, "y": 210, "w": 300, "h": 122, "c": "white", "id": "sidecar_json", "sharp": 1},
+{"t": "rectangle", "x": 700, "y": 210, "w": 300, "h": 34, "c": "white", "text": "sidecar.json", "s": 16, "sharp": 1},
+{"t": "text", "x": 710, "y": 252, "s": 16, "c": "body", "text": "port\ntoken = remote_token\npid"},
+{"t": "line", "x": 650, "y": 290, "c": "aizone", "sw": 2, "p": [[0, 0], [50, 0]], "dash": "dashed"},
+{"t": "text", "x": 0, "y": 380, "s": 16, "c": "title", "text": "Small files, not a database · writes: .tmp then os.replace, chmod 0600 · session.lock: flock / msvcrt"}
+]

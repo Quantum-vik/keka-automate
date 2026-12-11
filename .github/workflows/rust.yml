@@ -19,6 +19,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # The browser tests run on the Chrome for Testing build the app ships, not the runner's Chrome.
+      KEKA_BROWSERS_DIR: ${{ github.workspace }}/chrome-for-testing
     steps:
       - uses: actions/checkout@v5
       # Log this OS's machine_id source and hash (stdlib only), before anything can fail.
@@ -35,7 +38,13 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features
         env:
           CARGO_BUILD_WARNINGS: deny
-      - run: cargo test --workspace
+      - uses: actions/cache@v6
+        with:
+          path: chrome-for-testing
+          key: chrome-for-testing-${{ runner.os }}-${{ hashFiles('crates/keka-infra/src/browser/chrome_for_testing.rs') }}
+      # Downloads and SHA-checks it on a cache miss, before the other browser tests start it.
+      - run: cargo test -p keka-infra --test browser -- --ignored the_pinned_chrome_for_testing_downloads_and_signs_in
+      - run: cargo test --workspace --no-fail-fast
       # Rust's --machine-id must equal 1.0.24's on every OS. Prints only the verdict, never the ids.
       - name: machine_id matches Python
         shell: bash

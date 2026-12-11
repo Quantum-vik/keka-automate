@@ -1,8 +1,8 @@
 #![allow(clippy::unwrap_used, reason = "test helpers")]
 
-use std::fs;
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
+use std::{env, fs};
 
 use chromiumoxide::detection::{DetectionOptions, default_executable};
 use keka_infra::browser::SignInError;
@@ -84,34 +84,38 @@ fn install_replaces_a_broken_or_half_unpacked_install_and_older_versions_only() 
 
 // A stand-in for Keka: the tenant page sends the browser to another origin to sign in (a session
 // cookie), and back on the tenant it stores the tokens after a delay and their expiry later still.
+// Each connection gets its own task: Chrome opens spare connections it may never send on.
 async fn serve_fake_keka() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut request = vec![0; 4096];
-            let read_bytes = stream.read(&mut request).await.unwrap();
-            let request = String::from_utf8_lossy(&request[..read_bytes]).into_owned();
-            let path = request.split_whitespace().nth(1).unwrap_or("/");
-            let (status, headers, body) = match path {
-                "/" => (
-                    "200 OK",
-                    String::new(),
-                    format!("<script>location.href = 'http://localhost:{port}/login';</script>"),
-                ),
-                "/login" => (
-                    "302 Found",
-                    format!(
-                        "Location: http://127.0.0.1:{port}/?code=1\r\n\
-                         Set-Cookie: idsrv.session=session-value; Path=/; HttpOnly\r\n"
+            tokio::spawn(async move {
+                let mut request = vec![0; 4096];
+                let read_bytes = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..read_bytes]).into_owned();
+                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                let (status, headers, body) = match path {
+                    "/" => (
+                        "200 OK",
+                        String::new(),
+                        format!(
+                            "<script>location.href = 'http://localhost:{port}/login';</script>"
+                        ),
                     ),
-                    String::new(),
-                ),
-                "/?code=1" => (
-                    "200 OK",
-                    String::new(),
-                    "<script>
+                    "/login" => (
+                        "302 Found",
+                        format!(
+                            "Location: http://127.0.0.1:{port}/?code=1\r\n\
+                         Set-Cookie: idsrv.session=session-value; Path=/; HttpOnly\r\n"
+                        ),
+                        String::new(),
+                    ),
+                    "/?code=1" => (
+                        "200 OK",
+                        String::new(),
+                        "<script>
                     document.cookie = 'tenant_pref=1; max-age=3600';
                     setTimeout(() => {
                         localStorage.setItem('access_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig');
@@ -119,24 +123,25 @@ async fn serve_fake_keka() -> String {
                     }, 1500);
                     setTimeout(() => localStorage.setItem('expires_at', '4102444800000'), 3000);
                 </script>"
-                        .to_owned(),
-                ),
-                "/close" => (
-                    "200 OK",
-                    String::new(),
-                    "<script>
+                            .to_owned(),
+                    ),
+                    "/close" => (
+                        "200 OK",
+                        String::new(),
+                        "<script>
                     setTimeout(() => window.close(), 500);
                 </script>"
-                        .to_owned(),
-                ),
-                _ => ("404 Not Found", String::new(), String::new()),
-            };
-            let response = format!(
-                "HTTP/1.1 {status}\r\n{headers}Content-Type: text/html\r\n\
+                            .to_owned(),
+                    ),
+                    _ => ("404 Not Found", String::new(), String::new()),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\n{headers}Content-Type: text/html\r\n\
                  Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes()).await;
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
         }
     });
     format!("http://127.0.0.1:{port}/")
@@ -194,7 +199,14 @@ async fn check_sign_in_against_fake_keka(chrome_executable: &Path) {
     assert_eq!(tenant_cookie["httpOnly"], false);
 }
 
+// CI sets KEKA_BROWSERS_DIR, so these run on the Chrome for Testing build the app ships.
 fn find_local_chrome() -> Option<PathBuf> {
+    if let Some(browsers_dir) = env::var_os("KEKA_BROWSERS_DIR") {
+        return Some(chrome_executable_path(
+            Path::new(&browsers_dir),
+            Platform::current()?,
+        ));
+    }
     let found = default_executable(DetectionOptions::default()).ok();
     if found.is_none() {
         eprintln!("SKIPPED: no Chrome or Chromium on this machine for the sign-in check");
@@ -230,8 +242,10 @@ async fn closing_the_sign_in_tab_cancels_without_writing_a_session() {
 #[tokio::test]
 #[ignore = "downloads the pinned Chrome for Testing (~200 MB)"]
 async fn the_pinned_chrome_for_testing_downloads_and_signs_in() {
-    let browsers_dir = TempDir::new().unwrap();
-    let chrome_executable = chrome_for_testing::ensure_chrome_for_testing(browsers_dir.path())
+    let temp_dir = TempDir::new().unwrap();
+    let browsers_dir =
+        env::var_os("KEKA_BROWSERS_DIR").map_or_else(|| temp_dir.path().to_owned(), PathBuf::from);
+    let chrome_executable = chrome_for_testing::ensure_chrome_for_testing(&browsers_dir)
         .await
         .unwrap();
     check_sign_in_against_fake_keka(&chrome_executable).await;

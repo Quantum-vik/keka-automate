@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use chromiumoxide::cdp::browser_protocol::network::Cookie as BrowserCookie;
 use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams, TargetId};
+use chromiumoxide::error::CdpError;
 use chromiumoxide::{Browser, BrowserConfig, Page};
 use futures::StreamExt as _;
 use reqwest::Url;
@@ -17,6 +18,8 @@ use crate::store::session_file::{
 };
 
 pub(crate) const SIGN_IN_TIME_LIMIT: Duration = Duration::from_mins(10);
+// chromiumoxide's 20 s is too short for a first start while Windows Defender scans a fresh Chrome.
+const LAUNCH_TIMEOUT: Duration = Duration::from_mins(1);
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 // Once Chrome has exited, chromiumoxide never answers: its 30 s request timeout doesn't fire then.
 const CDP_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -82,9 +85,14 @@ struct SignInSession {
 impl SignInSession {
     async fn run_in_browser(&self, profile_dir: &Path) -> Result<StorageState, SignInError> {
         let config = configure_browser(&self.chrome_executable, self.window, profile_dir)?;
-        let (mut browser, mut handler) = Browser::launch(config)
-            .await
-            .map_err(|_| SignInError::BrowserUnavailable("Chrome did not start".to_owned()))?;
+        let (mut browser, mut handler) = Browser::launch(config).await.map_err(|error| {
+            let reason = match error {
+                CdpError::LaunchTimeout(_) => "Chrome did not start in time",
+                CdpError::LaunchExit(..) => "Chrome exited as it started",
+                _ => "Chrome did not start",
+            };
+            SignInError::BrowserUnavailable(reason.to_owned())
+        })?;
         let handler_task = tokio::spawn(async move { while handler.next().await.is_some() {} });
         let saved = async {
             let state = timeout(
@@ -114,11 +122,17 @@ impl SignInSession {
         &self,
         browser: &Browser,
     ) -> Result<StorageState, SignInError> {
+        // `new_page` waits for its URL to load and fails if the tab closes first, so the tab opens
+        // blank; Keka's redirects or a user closing the tab early are left to the checks below.
         let page = browser
-            .new_page(self.tenant_url.as_str())
+            .new_page("about:blank")
             .await
             .map_err(|_| SignInError::BrowserUnavailable("Chrome opened no page".to_owned()))?;
         close_other_tabs(browser, page.target_id()).await;
+        // Not `Page.navigate`: the blank page would stay in the tab's history, and a page whose tab
+        // has history can no longer close itself with `window.close()`.
+        let open_tenant_js = format!("location.replace({})", json!(self.tenant_url));
+        let _ = timeout(CDP_ANSWER_TIMEOUT, page.evaluate(open_tenant_js)).await;
         let mut unanswered_tab_checks = 0;
         loop {
             sleep(POLL_INTERVAL).await;
@@ -172,6 +186,7 @@ pub fn configure_browser(
         .chrome_executable(chrome_executable)
         .user_data_dir(profile_dir)
         .viewport(None)
+        .launch_timeout(LAUNCH_TIMEOUT)
         .respect_https_errors();
     config = match window {
         BrowserWindow::Visible => config.with_head(),

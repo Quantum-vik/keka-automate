@@ -326,7 +326,9 @@ while the rest is built.
   OIDC + PKCE flow, so the app builds no authorize URL and exchanges no code itself. The user picks Microsoft,
   password or mobile OTP. Poll the tenant origin's localStorage over CDP until `access_token` and `refresh_token`
   appear, then export cookies and localStorage to `session.json` under the lock (Playwright storage-state shape, so
-  1.0.24 still reads it), and close the window. Give up after 10 minutes or when the user closes the window.
+  1.0.24 still reads it), and close the window. **Only Keka cookies are saved** (the tenant host, `keka.com` and its
+  subdomains): Microsoft's sign-in cookies would be a whole-Microsoft-365 session on disk (1.0.24 saved every cookie).
+  The tab is created directly at the tenant URL; the poll reads storage only when `location.origin` is the tenant. Give up after 10 minutes or when the user closes the window.
 - Only the desktop window starts a sign-in. Timer runs and the phone page show "Sign in on the computer".
 - **Chrome for Testing 159.0.8154.59**, pinned with a SHA-256 per platform zip (Google publishes none), checked before
   unpacking. It lives in `ms-playwright/cft-<version>`, never `chromium-*`, because 1.0.24's Playwright deletes
@@ -518,5 +520,6 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 7 — CLI, watchdog, schedules (code done locally; jobs match 1.0.24 byte for byte; real install tested on the VMs in Phase 10)
 - [ ] Phase 8 — Phone server (on hold)
 - [ ] Phase 9 — Rune UI (built and merged 12 Dec; real window check with the user pending)
-- [ ] Phase 10 — Packaging and release
+- [ ] Phase 10 — Packaging and release (artifacts build on 3 OSes; release AppImage and exe pass the smoke test on the clean
+  Ubuntu 26.04 and Windows 11 VMs, 12 Dec; schedule install from the window and macOS install still to check; no tag yet)
 - [ ] Phase 11 — Cutover

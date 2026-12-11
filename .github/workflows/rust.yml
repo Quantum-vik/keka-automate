@@ -49,7 +49,17 @@ jobs:
           key: chrome-for-testing-${{ runner.os }}-${{ hashFiles('crates/keka-infra/src/browser/chrome_for_testing.rs') }}
       # Downloads and SHA-checks it on a cache miss, before the other browser tests start it.
       - run: cargo test -p keka-infra --test browser -- --ignored the_pinned_chrome_for_testing_downloads_and_signs_in
-      - run: cargo test --workspace --no-fail-fast
+      # Each Chrome test in its own process, before the other tests: inside the workspace run,
+      # Windows Chrome loaded no page even with the tests taking turns.
+      - name: Chrome sign-in tests
+        shell: bash
+        run: |
+          cargo test -p keka-infra --test browser -- --exact sign_in_saves_the_tokens_and_cookies_the_page_stored
+          cargo test -p keka-infra --test browser -- --exact closing_the_sign_in_window_cancels_soon_without_writing_a_session
+      - run: >-
+          cargo test --workspace --no-fail-fast --
+          --skip sign_in_saves_the_tokens_and_cookies_the_page_stored
+          --skip closing_the_sign_in_window_cancels_soon_without_writing_a_session
       # Rust's --machine-id must equal 1.0.24's on every OS. Prints only the verdict, never the ids.
       - name: machine_id matches Python
         shell: bash

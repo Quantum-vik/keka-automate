@@ -64,7 +64,11 @@ fn every_scene_renders_a_snapshot() {
             snap.arg("--cpu-boot").arg(home.path().join("cpu"));
         }
         let output = snap.output().unwrap();
-        assert!(output.status.success(), "{name}");
+        assert!(
+            output.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert_eq!(
             png_size(&std::fs::read(&out).unwrap()),
             Some((860, 760)),

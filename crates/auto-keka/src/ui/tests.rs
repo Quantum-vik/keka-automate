@@ -264,9 +264,17 @@ fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
     }
 }
 
+// Colours to 8 bits a channel: macOS on arm64 decodes a few sRGB values (`powf` in
+// `srgb_decode`) a last bit apart from Linux and Windows, which changed only the scenes holding
+// those colours (`main`, `main-alerts`, `settings` in dark).
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "channels are 0..=1"
+)]
 fn hash_color(hash: &mut u64, color: Color) {
     for channel in [color.r, color.g, color.b, color.a] {
-        hash_bytes(hash, &channel.to_bits().to_le_bytes());
+        hash_bytes(hash, &[(channel.clamp(0.0, 1.0) * 255.0).round() as u8]);
     }
 }
 
@@ -306,7 +314,8 @@ fn every_scene_keeps_its_pinned_look() {
     }
     let pinned = fs::read_to_string(&baseline).expect("no baseline: run with RUNE_BLESS=1");
     assert_eq!(
-        looks, pinned,
+        looks.lines().collect::<Vec<_>>(),
+        pinned.lines().collect::<Vec<_>>(),
         "a scene's look changed; accept it with RUNE_BLESS=1"
     );
 }

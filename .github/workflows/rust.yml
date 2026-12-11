@@ -29,10 +29,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: python fixtures/gen_fixtures.py --machine-id-only
+      # The window's snapshots render on Mesa's software drivers (lavapipe, llvmpipe): no GPU here.
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libvulkan1 libgl1-mesa-dri
+          echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
+      # And on WARP, Direct3D 12's software adapter, named so Rune never waits for a display GPU.
+      - if: runner.os == 'Windows'
+        run: echo "WGPU_ADAPTER_NAME=Microsoft Basic Render Driver" >> $env:GITHUB_ENV
       # cargo installs the toolchain pinned in rust-toolchain.toml on first use.
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features

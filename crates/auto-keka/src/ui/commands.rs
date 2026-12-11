@@ -48,6 +48,7 @@ pub enum Outcome {
     Failed(String),
     ReadToday(TodayState),
     Punched(PunchAction),
+    ScheduleSaved { warning: Option<String> },
     NeedsSignIn,
     SignedIn,
 }

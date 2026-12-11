@@ -1,4 +1,4 @@
-mod bridge;
+pub mod bridge;
 mod commands;
 mod gates;
 mod scenes;
@@ -11,16 +11,15 @@ mod widgets;
 #[cfg(test)]
 mod tests;
 
-use std::env;
 use std::time::Duration;
 
 use chrono::{Local, Timelike as _};
-use keka_infra::os::scheduler::OsScheduler;
 use keka_infra::paths::{locate_browsers_dir, locate_data_dir};
-use rune::{App, AppSpec, Titlebar, Tx};
+use rune::{App, AppSpec, QuitResponse, Titlebar, Tx};
 
 use crate::logging::start_logging;
-use bridge::{LiveKeka, Services, start_bridge};
+use crate::wiring::connect_window_services;
+use bridge::start_bridge;
 use commands::Command;
 use state::UiState;
 use views::titlebar::TITLEBAR_HEIGHT;
@@ -65,23 +64,19 @@ pub fn run() {
             return;
         }
     };
-    let app = app().keep_running().on_close(|state, tx| {
-        if !state.has_tray_icon {
-            tx.quit();
-        }
-    });
-    let export_dir = env::home_dir()
-        .map(|home| home.join("Desktop"))
-        .filter(|desktop| desktop.is_dir())
-        .unwrap_or_else(|| data_dir.clone());
+    let app = app()
+        .keep_running()
+        .on_close(|state, tx| {
+            if !state.has_tray_icon {
+                state.request_quit(tx);
+            }
+        })
+        .on_quit_request(|state, tx| {
+            state.request_quit(tx);
+            QuitResponse::Defer
+        });
     start_logging(&data_dir, None);
-    let services = Services {
-        scheduler: OsScheduler::for_this_user(&data_dir),
-        data_dir,
-        browsers_dir,
-        export_dir,
-        keka: LiveKeka,
-    };
+    let services = connect_window_services(data_dir, browsers_dir);
     let commands = start_bridge(runtime.handle(), services, app.handle());
     let ready_commands = commands.clone();
     let tray_app = app.handle();
@@ -93,7 +88,10 @@ pub fn run() {
     })
     .on_ready(move |_| {
         let _ = ready_commands.send(Command::Reload);
-        let _ = ready_commands.send(Command::RepairSchedule);
+        // A development build would repoint the real jobs at `target/debug`.
+        if !cfg!(debug_assertions) {
+            tray_app.update(|state, _| state.send(Command::RepairSchedule));
+        }
         if tray.is_none() {
             tray = tray::install_tray(tray_app.clone());
         }

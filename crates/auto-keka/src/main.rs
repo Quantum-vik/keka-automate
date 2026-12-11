@@ -3,6 +3,7 @@
 mod cli;
 mod logging;
 mod ui;
+mod wiring;
 
 use std::process::ExitCode;
 
@@ -12,8 +13,7 @@ use clap::error::ErrorKind;
 fn main() -> ExitCode {
     let cli = match cli::Cli::try_parse() {
         Ok(cli) => cli,
-        // Rune's own headless flags (`--snap`, `--tree`, …) render the window offscreen.
-        Err(error) if error.kind() == ErrorKind::UnknownArgument && rune::is_headless() => {
+        Err(error) if error.kind() == ErrorKind::UnknownArgument && is_rune_tooling_run() => {
             ui::run();
             return ExitCode::SUCCESS;
         }
@@ -24,4 +24,11 @@ fn main() -> ExitCode {
     }
     ui::run();
     ExitCode::SUCCESS
+}
+
+// Rune's headless flags (`--snap`, `--tree`, …) render the window offscreen, but only when every
+// argument is Rune's: Rune answers `--help` itself, and would ignore an Auto-Keka flag it doesn't know.
+fn is_rune_tooling_run() -> bool {
+    let asks_for_help = std::env::args().any(|arg| arg == "-h" || arg == "--help");
+    !asks_for_help && rune::extra_args().is_empty() && rune::is_headless()
 }

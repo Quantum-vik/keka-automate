@@ -106,6 +106,10 @@ pub struct Notice {
     pub hides_at: Option<f64>,
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent window facts, not modes"
+)]
 #[derive(Debug, Clone)]
 pub struct UiState {
     pub status: Option<Status>,
@@ -118,6 +122,7 @@ pub struct UiState {
     pub notice: Option<Notice>,
     pub settings_open: bool,
     pub has_tray_icon: bool,
+    pub is_quitting: bool,
     pub onboarding_step: OnboardingStep,
     pub license_key: TextEdit,
     pub tenant_url: TextEdit,
@@ -140,6 +145,7 @@ impl Default for UiState {
             notice: None,
             settings_open: false,
             has_tray_icon: false,
+            is_quitting: false,
             onboarding_step: OnboardingStep::Account,
             license_key: TextEdit::default(),
             tenant_url: TextEdit::default(),
@@ -182,6 +188,24 @@ impl UiState {
         }
     }
 
+    // A punch, a Keka read or a sign-in still running would die with the runtime.
+    #[must_use]
+    pub fn has_unfinished_work(&self) -> bool {
+        self.running.iter().any(|command| {
+            matches!(
+                command,
+                Command::Punch(_) | Command::Refresh | Command::SignIn
+            )
+        })
+    }
+
+    pub fn request_quit(&mut self, tx: &mut Tx) {
+        self.is_quitting = true;
+        if !self.has_unfinished_work() {
+            tx.quit();
+        }
+    }
+
     pub fn apply_outcome(&mut self, command: &Command, outcome: Outcome, tx: &mut Tx) {
         if let Some(index) = self.running.iter().position(|running| running == command) {
             self.running.remove(index);
@@ -194,13 +218,19 @@ impl UiState {
                     self.onboarding_step = OnboardingStep::SignIn;
                 }
             }
-            Outcome::Notice(text) => {
-                let is_onboarding_done = matches!(command, Command::ApplySchedule { .. })
-                    && self.onboarding_step == OnboardingStep::Schedule;
-                if is_onboarding_done {
+            Outcome::Notice(text) => self.show_notice(text, false, tx),
+            Outcome::ScheduleSaved { warning } => {
+                if self.onboarding_step == OnboardingStep::Schedule {
                     self.onboarding_step = OnboardingStep::AllSet;
+                    if let Some(warning) = warning {
+                        self.show_notice(warning, false, tx);
+                    }
                 } else {
-                    self.show_notice(text, false, tx);
+                    let notice = warning.map_or_else(
+                        || "Schedule saved".to_owned(),
+                        |warning| format!("Schedule saved. {warning}"),
+                    );
+                    self.show_notice(notice, false, tx);
                 }
             }
             Outcome::Punched(action) => {
@@ -227,6 +257,9 @@ impl UiState {
                     self.send(Command::Refresh);
                 }
             }
+        }
+        if self.is_quitting && !self.has_unfinished_work() {
+            tx.quit();
         }
     }
 

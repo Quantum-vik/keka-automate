@@ -1,33 +1,27 @@
-use std::fmt::Write as _;
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::{Local, NaiveDateTime};
 use keka_app::AppError;
-use keka_app::auth::{RefreshPolicy, obtain_access_token};
+use keka_app::ports::Scheduler as _;
 use keka_app::ports::{InstalledSchedule, SettingsRepo};
-use keka_app::ports::{KekaApi as _, Scheduler as _};
 use keka_app::schedule::apply_schedule;
-use keka_domain::attendance::{TodayState, find_day};
+use keka_domain::attendance::TodayState;
 use keka_domain::history::{HistoryEntry, HistoryKind};
 use keka_domain::license::{PUBLIC_KEY, verify_license_key};
-use keka_domain::punch::{PunchAction, PunchMode, WorkSchedule};
+use keka_domain::punch::{PunchAction, WorkSchedule};
 use keka_domain::stats::{find_last_punch_failure, write_history_csv};
 use keka_domain::time_off::{TimeOff, is_valid_date};
 use keka_infra::browser::SignInError;
-use keka_infra::browser::chrome_for_testing::ensure_chrome_for_testing;
-use keka_infra::browser::signin::{BrowserWindow, sign_in_with_keka};
-use keka_infra::keka::{KEKA_TOKEN_URL, KekaClient, TokenClient};
 use keka_infra::os::SystemClock;
 use keka_infra::os::machine_id::read_machine_id;
 use keka_infra::os::scheduler::{CommandRunner, OsScheduler};
 use keka_infra::store::atomic::write_file_atomically;
 use keka_infra::store::env_file::{read_env_file, update_env_file};
 use keka_infra::store::history_file::{append_history_entry, read_history};
-use keka_infra::store::session_file::TenantSession;
 use keka_infra::store::time_off_file::{read_time_off_strict, write_time_off};
 use keka_infra::store::{self, DataDirFiles};
 use rune::AppHandle;
@@ -37,7 +31,6 @@ use url::Url;
 
 use super::commands::{Command, CommandSender, Outcome};
 use super::state::{UiState, read_status};
-use crate::cli::connect_punch_services;
 
 const KEKA_ANSWER_LIMIT: Duration = Duration::from_mins(1);
 const ALL_HISTORY: usize = usize::MAX;
@@ -67,60 +60,14 @@ pub trait Keka: Send + Sync + 'static {
 }
 
 #[derive(Debug)]
-pub struct LiveKeka;
-
-impl Keka for LiveKeka {
-    async fn punch(&self, data_dir: &Path, action: PunchAction) -> anyhow::Result<()> {
-        let services = connect_punch_services(data_dir.to_owned())?;
-        services.run_punch(action, PunchMode::Manual).await?;
-        Ok(())
-    }
-
-    async fn install_browser(&self, browsers_dir: &Path) -> Result<(), SignInError> {
-        ensure_chrome_for_testing(browsers_dir).await.map(drop)
-    }
-
-    async fn sign_in(
-        &self,
-        browsers_dir: &Path,
-        tenant_url: &str,
-        data_dir: &Path,
-    ) -> Result<(), SignInError> {
-        let chrome = ensure_chrome_for_testing(browsers_dir).await?;
-        sign_in_with_keka(&chrome, BrowserWindow::Visible, tenant_url, data_dir)
-            .await
-            .map(drop)
-    }
-
-    async fn read_today_state(
-        &self,
-        tenant_url: &str,
-        data_dir: &Path,
-        now: NaiveDateTime,
-    ) -> Result<TodayState, AppError> {
-        let unavailable = |error: io::Error| AppError::Unavailable(error.to_string());
-        let keka = KekaClient::new(tenant_url, data_dir)
-            .map_err(unavailable)?
-            .without_token_wait();
-        let session = TenantSession::new(data_dir, keka.tenant_origin());
-        let token_client =
-            TokenClient::new(KEKA_TOKEN_URL, keka.tenant_origin()).map_err(unavailable)?;
-        obtain_access_token(&session, &token_client, RefreshPolicy::WhenDue).await?;
-        let rows = keka.summary().await?;
-        let keka_now = keka.current_date().await.unwrap_or(now);
-        find_day(&rows, keka_now.date())
-            .and_then(|today| today.today_state(keka_now))
-            .ok_or_else(|| AppError::UnexpectedShape("no row for today".to_owned()))
-    }
-}
-
-#[derive(Debug)]
 pub struct Services<K, R> {
     pub data_dir: PathBuf,
     pub browsers_dir: PathBuf,
     pub export_dir: PathBuf,
     pub keka: K,
     pub scheduler: Option<OsScheduler<R>>,
+    // Apply and the start-up repair both rewrite the OS jobs; one at a time.
+    pub schedule_lock: Mutex<()>,
 }
 
 // Onboarding finishes in the same `.env` write that saves the times the jobs really run at.
@@ -187,8 +134,8 @@ fn report_saved(result: io::Result<()>, notice: &str) -> Outcome {
     }
 }
 
-impl<K: Keka, R: CommandRunner> Services<K, R> {
-    pub async fn run_command(&self, command: Command, now: NaiveDateTime) -> Outcome {
+impl<K: Keka, R: CommandRunner + Send + Sync + 'static> Services<K, R> {
+    pub async fn run_command(self: &Arc<Self>, command: Command, now: NaiveDateTime) -> Outcome {
         match command {
             Command::Reload => Outcome::Done,
             Command::Refresh => self.read_today(now).await,
@@ -200,9 +147,12 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
             Command::SaveTenantUrl(tenant_url) => self.save_tenant_url(&tenant_url),
             Command::SignIn => self.sign_in(now).await,
             Command::ApplySchedule { in_time, out_time } => {
-                self.apply_schedule(&in_time, &out_time)
+                self.hold_schedule_lock(move |services| {
+                    services.apply_schedule(&in_time, &out_time)
+                })
+                .await
             }
-            Command::RepairSchedule => self.repair_schedule(),
+            Command::RepairSchedule => self.hold_schedule_lock(Self::repair_schedule).await,
             Command::AddTimeOff(entry) => self.add_time_off(entry, now),
             Command::RemoveTimeOff(date) => self.remove_time_off(&date),
             Command::Pause => {
@@ -294,6 +244,23 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
         }
     }
 
+    // The OS scheduler's commands block, and apply and repair must never interleave.
+    async fn hold_schedule_lock(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Self) -> Outcome + Send + 'static,
+    ) -> Outcome {
+        let services = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let _held = services
+                .schedule_lock
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            work(&services)
+        })
+        .await
+        .unwrap_or_else(|_| Outcome::Failed("The schedule install stopped".to_owned()))
+    }
+
     fn apply_schedule(&self, in_time: &str, out_time: &str) -> Outcome {
         let Some(scheduler) = &self.scheduler else {
             return Outcome::Failed("Can't find this program's own path to schedule".to_owned());
@@ -312,9 +279,9 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
             Ok(installed) => installed,
             Err(error) => return Outcome::Failed(error.to_string()),
         };
-        let mut notice = "Schedule saved".to_owned();
+        let mut warnings = Vec::new();
         if let Err(error) = scheduler.install_autostart() {
-            let _ = write!(notice, ", but opening at login isn't set up: {error}");
+            warnings.push(format!("Opening at login isn't set up: {error}."));
         }
         // 1.0.24's `linger_warning`: `loginctl enable-linger` can fail with nothing to ask for
         // authorisation, and then the timers die at logout.
@@ -323,17 +290,19 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
                 is_lingering: false,
             })
         {
-            let _ = write!(
-                notice,
-                ". Timers only run while you're logged in. To punch even when logged out, run \
-                 this once:\n    loginctl enable-linger {}",
+            warnings.push(format!(
+                "Timers only run while you're logged in. To punch even when logged out, run this \
+                 once:\n    loginctl enable-linger {}",
                 scheduler.user.user_name
-            );
+            ));
         }
-        Outcome::Notice(notice)
+        Outcome::ScheduleSaved {
+            warning: (!warnings.is_empty()).then(|| warnings.join(" ")),
+        }
     }
 
-    // 1.0.24's window re-adds the jobs when they went missing, but never before setup finished.
+    // 1.0.24's `ensure_watchdog_schedule`: both punch jobs there and the check job missing. Jobs
+    // the user removed, or a schedule the OS couldn't report, are left alone.
     fn repair_schedule(&self) -> Outcome {
         let Some(scheduler) = &self.scheduler else {
             return Outcome::Done;
@@ -343,15 +312,18 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
             env_file.get("KEKA_IN_TIME"),
             env_file.get("KEKA_OUT_TIME"),
         );
+        let needs_check_job = scheduler
+            .read_installed_jobs()
+            .is_some_and(|jobs| jobs.has_punch_jobs && !jobs.has_check_job);
         let (Some(in_time), Some(out_time)) = (schedule.in_time, schedule.out_time) else {
             return Outcome::Done;
         };
-        if env_file.get("KEKA_ONBOARDED") != Some("1") || scheduler.is_schedule_installed() {
+        if env_file.get("KEKA_ONBOARDED") != Some("1") || !needs_check_job {
             return Outcome::Done;
         }
         match scheduler.install_schedule(in_time, out_time) {
             Ok(_) => {
-                tracing::info!("window start: the missing schedule jobs were added again");
+                tracing::info!("window start: the check job was missing from the schedule; added");
                 Outcome::Done
             }
             Err(error) => Outcome::Failed(error.to_string()),

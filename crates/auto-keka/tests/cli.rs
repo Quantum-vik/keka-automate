@@ -11,7 +11,7 @@ fn command_line_runs_exit_with_1_0_24s_codes() {
     fs::write(&appimage, "").unwrap();
     let appimage_text = appimage.to_string_lossy().into_owned();
     let version_line = format!("Auto-Keka {}\n", env!("CARGO_PKG_VERSION"));
-    let cases: [(&str, &[&str], u8, Option<&str>); 10] = [
+    let cases: [(&str, &[&str], u8, Option<&str>); 13] = [
         ("version", &["-v"], 0, Some(&version_line)),
         ("help", &["--help"], 0, None),
         (
@@ -28,6 +28,24 @@ fn command_line_runs_exit_with_1_0_24s_codes() {
             "Rune's headless flags reach the window",
             &["--list-scenes"],
             0,
+            None,
+        ),
+        (
+            "Rune flag beside a punch",
+            &["--punch", "in", "--scheduled", "--list-scenes"],
+            2,
+            None,
+        ),
+        (
+            "Rune flag beside a positional",
+            &["foo", "--list-scenes"],
+            2,
+            None,
+        ),
+        (
+            "help beside an unknown flag",
+            &["--bogus", "--help"],
+            2,
             None,
         ),
         ("one run at a time", &["--check", "--punch", "in"], 2, None),

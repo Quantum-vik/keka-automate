@@ -33,7 +33,7 @@ pub fn install_tray(app: AppHandle<UiState>) -> Option<Tray> {
             "show" => app.open(),
             "clock-in" => punch(&app, PunchAction::In),
             "clock-out" => punch(&app, PunchAction::Out),
-            "quit" => app.quit(),
+            "quit" => app.update(UiState::request_quit),
             _ => {}
         },
         TrayEvent::HostChanged(is_shown) => {

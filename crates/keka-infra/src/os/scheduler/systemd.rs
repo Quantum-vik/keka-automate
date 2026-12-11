@@ -56,13 +56,11 @@ fn quote_exec_arg(arg: &str) -> String {
     format!("\"{}\"", escaped.replace('%', "%%").replace('$', "$$"))
 }
 
-#[must_use]
-pub fn is_installed(unit_dir: &Path, jobs: &[Job]) -> bool {
-    jobs.iter().all(|job| {
-        unit_dir
-            .join(format!("{}.timer", unit_name(*job)))
-            .is_file()
-    })
+pub fn is_timer_enabled(runner: &impl CommandRunner, job: Job) -> bool {
+    let timer = format!("{}.timer", unit_name(job));
+    runner
+        .run(&["systemctl", "--user", "is-enabled", &timer], None)
+        .is_ok_and(|output| output.stdout.trim() == "enabled")
 }
 
 pub fn is_user_manager_running(runner: &impl CommandRunner) -> bool {

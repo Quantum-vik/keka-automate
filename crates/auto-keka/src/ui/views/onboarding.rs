@@ -18,7 +18,7 @@ pub fn view(state: &UiState, theme: &Theme) -> El {
         OnboardingStep::Account => account_step(state, theme, page),
         OnboardingStep::SignIn => sign_in_step(state, theme, page),
         OnboardingStep::Schedule => schedule_step(state, theme, page),
-        OnboardingStep::AllSet => all_set_step(theme, page),
+        OnboardingStep::AllSet => all_set_step(state, theme, page),
     };
     match form_error(state, theme) {
         Some(error) if state.onboarding_step != OnboardingStep::AllSet => page.child(error),
@@ -180,9 +180,10 @@ pub fn schedule_fields(state: &UiState, theme: &Theme, height: f32) -> El {
         )
 }
 
-fn all_set_step(theme: &Theme, page: El) -> El {
+fn all_set_step(state: &UiState, theme: &Theme, page: El) -> El {
     let palette = &theme.kit.c;
-    page.child(line_icon(&CALENDAR_CHECK, 44.0, palette.icon_accent))
+    let mut page = page
+        .child(line_icon(&CALENDAR_CHECK, 44.0, palette.icon_accent))
         .child(first_run_title(
             "You're all set",
             "Auto-Keka will clock you in and out on schedule from now on.",
@@ -200,17 +201,30 @@ fn all_set_step(theme: &Theme, page: El) -> El {
             .fill(palette.info.bg)
             .font(theme::BODY)
             .color(palette.text_base),
+        );
+    if let Some(warning) = state.notice.as_ref().filter(|notice| !notice.is_error) {
+        page = page.child(
+            text(warning.text.clone())
+                .key("all-set-warning")
+                .w_full()
+                .wrap()
+                .padding(12.0)
+                .radius(theme::RADIUS)
+                .fill(palette.warning.bg)
+                .font(theme::BODY)
+                .color(palette.text_base),
+        );
+    }
+    page.child(
+        primary_button(
+            theme,
+            "open-dashboard",
+            "Open dashboard",
+            |state: &mut UiState| {
+                state.onboarding_step = OnboardingStep::Account;
+                state.send(Command::Refresh);
+            },
         )
-        .child(
-            primary_button(
-                theme,
-                "open-dashboard",
-                "Open dashboard",
-                |state: &mut UiState| {
-                    state.onboarding_step = OnboardingStep::Account;
-                    state.send(Command::Refresh);
-                },
-            )
-            .w_full(),
-        )
+        .w_full(),
+    )
 }

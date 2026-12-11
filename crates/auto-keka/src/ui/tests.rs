@@ -3,6 +3,7 @@ use std::fs;
 use std::future::{Future, ready};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDateTime;
@@ -212,12 +213,15 @@ fn a_running_command_holds_its_button_until_its_own_answer() {
     assert_eq!(runtime.state.onboarding_step, OnboardingStep::SignIn);
     assert!(runtime.find("form-error").is_some() && runtime.find("toast").is_none());
     runtime.click("sign-in");
-    answer(
-        &mut runtime,
-        commands.try_recv().unwrap(),
-        Outcome::SignedIn,
+    let sign_in = commands.try_recv().unwrap();
+    runtime.update(UiState::request_quit);
+    assert!(
+        runtime.state.has_unfinished_work(),
+        "a quit waits for the sign-in"
     );
+    answer(&mut runtime, sign_in, Outcome::SignedIn);
     assert_eq!(runtime.state.onboarding_step, OnboardingStep::Schedule);
+    assert!(runtime.state.is_quitting && !runtime.state.has_unfinished_work());
 }
 
 #[test]
@@ -329,7 +333,6 @@ impl Keka for FakeKeka {
         ready(Err(AppError::Unauthorized))
     }
 
-    // The engine's own answer for a real tenant until the clock-in request is captured.
     fn punch(
         &self,
         _data_dir: &Path,
@@ -339,32 +342,72 @@ impl Keka for FakeKeka {
     }
 }
 
+// One command each install runs once, whichever OS wrote the jobs.
+fn is_install_command(command: &str) -> bool {
+    command.starts_with("systemctl --user enable")
+        || (command.starts_with("launchctl bootstrap") && command.contains("com.keka.punchin"))
+        || command.starts_with(r"schtasks /Create /F /TN Keka\PunchIn")
+}
+
+// Answers like the OS: no jobs and an unreadable crontab until it has recorded an install, then
+// every job, less the check job once a row removes it.
 #[derive(Clone, Default)]
 struct FakeRunner {
     commands: Arc<Mutex<Vec<String>>>,
+    is_check_job_removed: Arc<AtomicBool>,
+}
+
+impl FakeRunner {
+    fn count_installs(&self) -> usize {
+        let commands = self.commands.lock().unwrap();
+        commands
+            .iter()
+            .filter(|command| is_install_command(command))
+            .count()
+    }
 }
 
 impl CommandRunner for FakeRunner {
     fn run(&self, argv: &[&str], _stdin: Option<&str>) -> io::Result<CommandOutput> {
         let command = argv.join(" ");
-        // As on a desktop with no polkit agent to authorise it.
-        let is_success = !command.starts_with("loginctl enable-linger");
+        let is_installed = self.count_installs() > 0;
+        let is_job_present = |job: &str| {
+            is_installed
+                && !((job.contains("check") || job.contains("Reauth"))
+                    && self.is_check_job_removed.load(Ordering::Relaxed))
+        };
+        let (is_success, stdout) = match argv {
+            ["systemctl", "--user", "is-enabled", timer] => (
+                true,
+                if is_job_present(timer) {
+                    "enabled"
+                } else {
+                    "disabled"
+                },
+            ),
+            ["crontab", "-l"] => (is_installed, ""),
+            ["schtasks", "/Query", "/TN", task] => (is_job_present(task), ""),
+            // As on a desktop with no polkit agent to authorise it.
+            ["loginctl", "enable-linger", ..] => (false, ""),
+            _ => (true, ""),
+        };
         self.commands.lock().unwrap().push(command);
         Ok(CommandOutput {
             is_success,
-            stdout: String::new(),
+            stdout: stdout.to_owned(),
             stderr: String::new(),
         })
     }
 }
 
-fn fake_services(data_dir: &Path) -> Services<FakeKeka, FakeRunner> {
+fn fake_services(data_dir: &Path) -> Arc<Services<FakeKeka, FakeRunner>> {
     let home_dir = data_dir.join("home");
-    Services {
+    Arc::new(Services {
         data_dir: data_dir.to_owned(),
         browsers_dir: data_dir.join("ms-playwright"),
         export_dir: data_dir.join("export"),
         keka: FakeKeka::default(),
+        schedule_lock: Mutex::new(()),
         scheduler: Some(OsScheduler {
             runner: FakeRunner::default(),
             app_path: data_dir.join("Auto-Keka.AppImage"),
@@ -378,10 +421,13 @@ fn fake_services(data_dir: &Path) -> Services<FakeKeka, FakeRunner> {
                 is_cron_forced: false,
             },
         }),
-    }
+    })
 }
 
-fn run_commands(services: &Services<FakeKeka, FakeRunner>, commands: Vec<Command>) -> Vec<Outcome> {
+fn run_commands(
+    services: &Arc<Services<FakeKeka, FakeRunner>>,
+    commands: Vec<Command>,
+) -> Vec<Outcome> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -392,22 +438,8 @@ fn run_commands(services: &Services<FakeKeka, FakeRunner>, commands: Vec<Command
         .collect()
 }
 
-fn scheduler_commands(services: &Services<FakeKeka, FakeRunner>) -> Vec<String> {
-    services
-        .scheduler
-        .as_ref()
-        .unwrap()
-        .runner
-        .commands
-        .lock()
-        .unwrap()
-        .clone()
-}
-
-fn is_schedule_written(data_dir: &Path) -> bool {
-    data_dir
-        .join("home/.config/systemd/user/keka-check.timer")
-        .is_file()
+fn fake_runner(services: &Services<FakeKeka, FakeRunner>) -> &FakeRunner {
+    &services.scheduler.as_ref().unwrap().runner
 }
 
 fn leave(date: &str) -> TimeOff {
@@ -425,6 +457,7 @@ fn name_outcome(outcome: &Outcome) -> &'static str {
         Outcome::Failed(_) => "failed",
         Outcome::ReadToday(_) => "read today",
         Outcome::Punched(_) => "punched",
+        Outcome::ScheduleSaved { .. } => "schedule saved",
         Outcome::NeedsSignIn => "needs sign-in",
         Outcome::SignedIn => "signed in",
     }
@@ -453,7 +486,11 @@ fn commands_validate_then_change_only_their_data_folder() {
         ),
         ("punch", Command::Punch(PunchAction::In), "failed"),
         ("bad schedule", schedule("25:00"), "failed"),
-        ("schedule without linger", schedule("9:30"), "notice"),
+        (
+            "schedule without linger",
+            schedule("9:30"),
+            "schedule saved",
+        ),
         ("bad date", add("2026-13-01"), "failed"),
         ("time off", add("2026-12-24"), "notice"),
         ("second time off", add("2026-12-31"), "notice"),
@@ -478,26 +515,15 @@ fn commands_validate_then_change_only_their_data_folder() {
         *services.keka.sign_ins.lock().unwrap(),
         ["https://acme.keka.com"]
     );
-    assert_eq!(
-        outcomes[5],
-        Outcome::Failed("Clock-in failed: clock-in request not confirmed yet".to_owned())
-    );
-    let linger_hint = "run this once:\n    loginctl enable-linger tester";
-    assert!(
-        matches!(&outcomes[7], Outcome::Notice(text) if text.ends_with(linger_hint)),
-        "{:?}",
-        outcomes[7]
-    );
-    assert!(
-        is_schedule_written(data_dir.path()),
-        "the fake runner's install wrote the timers"
-    );
-    assert!(
-        data_dir
-            .path()
-            .join("home/.config/autostart/auto-keka.desktop")
-            .is_file()
-    );
+    assert_eq!(fake_runner(&services).count_installs(), 1);
+    if cfg!(target_os = "linux") {
+        let linger_hint = "run this once:\n    loginctl enable-linger tester";
+        assert!(
+            matches!(&outcomes[7], Outcome::ScheduleSaved { warning: Some(warning) } if warning.ends_with(linger_hint)),
+            "{:?}",
+            outcomes[7]
+        );
+    }
 
     let status = read_status(
         data_dir.path(),
@@ -557,28 +583,55 @@ fn an_unreadable_time_off_file_is_never_overwritten() {
 }
 
 #[test]
-fn the_window_adds_missing_jobs_back_only_after_setup() {
+fn the_window_adds_back_only_a_missing_check_job_after_setup() {
     let data_dir = tempfile::tempdir().unwrap();
     let services = fake_services(data_dir.path());
-    let repair = || run_commands(&services, vec![Command::RepairSchedule]);
+    let runner = fake_runner(&services);
     let times = [("KEKA_IN_TIME", "09:00"), ("KEKA_OUT_TIME", "18:00")];
     update_env_file(data_dir.path(), &times).unwrap();
-
-    assert_eq!(repair(), [Outcome::Done]);
-    assert!(!is_schedule_written(data_dir.path()), "not before setup");
-
-    update_env_file(data_dir.path(), &[("KEKA_ONBOARDED", "1")]).unwrap();
-    assert_eq!(repair(), [Outcome::Done]);
-    assert!(
-        is_schedule_written(data_dir.path()),
-        "missing jobs come back"
-    );
-
-    let commands_run = scheduler_commands(&services).len();
-    repair();
-    assert_eq!(
-        scheduler_commands(&services).len(),
-        commands_run,
-        "present jobs are left alone"
-    );
+    let onboard = || update_env_file(data_dir.path(), &[("KEKA_ONBOARDED", "1")]).unwrap();
+    let install = || {
+        let saved = run_commands(
+            &services,
+            vec![Command::ApplySchedule {
+                in_time: "09:00".to_owned(),
+                out_time: "18:00".to_owned(),
+            }],
+        );
+        assert_eq!(name_outcome(&saved[0]), "schedule saved");
+    };
+    let remove_check_job = || {
+        runner.is_check_job_removed.store(true, Ordering::Relaxed);
+        let _ = fs::remove_file(
+            data_dir
+                .path()
+                .join("home/Library/LaunchAgents/com.keka.reauth.plist"),
+        );
+    };
+    let rows: [(&str, &dyn Fn(), usize); 4] = [
+        ("before setup", &|| {}, 0),
+        ("no jobs, or the OS can't say", &onboard, 0),
+        (
+            "check job missing beside the punches",
+            &|| {
+                install();
+                remove_check_job();
+            },
+            2,
+        ),
+        (
+            "everything present",
+            &|| runner.is_check_job_removed.store(false, Ordering::Relaxed),
+            2,
+        ),
+    ];
+    for (id, arrange, expected_installs) in rows {
+        arrange();
+        assert_eq!(
+            run_commands(&services, vec![Command::RepairSchedule]),
+            [Outcome::Done],
+            "{id}"
+        );
+        assert_eq!(runner.count_installs(), expected_installs, "{id}");
+    }
 }

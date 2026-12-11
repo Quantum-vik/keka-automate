@@ -154,6 +154,22 @@ jobs:
             powershell -ExecutionPolicy Bypass -File packaging\sign_windows.ps1 -Exe Auto-Keka.exe
           }
 
+      # Runners have the VC++ redistributable installed, so only the import table shows an exe
+      # that a clean Windows can't start (0xC0000135).
+      - name: No VC++ redistributable imports (exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin.exe not found" }
+          $dependents = & $dumpbin /nologo /dependents Auto-Keka.exe | Out-String
+          Write-Host $dependents
+          if ($dependents -notmatch '(?im)^\s*kernel32\.dll') { throw "dumpbin listed no imports" }
+          if ($dependents -match '(?im)^\s*((vcruntime|msvcp|concrt|vccorlib|vcomp|vcamp|mfc)\d+\S*|ucrtbased)\.dll') {
+            throw "Auto-Keka.exe imports a VC++ redistributable DLL: $($Matches[0].Trim())"
+          }
+
       # Runners have no FUSE, so the AppImage runs from its extracted copy; $APPIMAGE is still set.
       - name: Smoke test (Linux, Windows)
         if: runner.os != 'macOS'

@@ -1,0 +1,4 @@
+# A clean Windows has no VC++ redistributable (vcruntime140.dll), so the exe carries its C runtime.
+# Windows gives the main thread 1 MB of stack against Linux's 8 MB; Rune's UI overflows 1 MB.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "link-arg=/STACK:8388608"]

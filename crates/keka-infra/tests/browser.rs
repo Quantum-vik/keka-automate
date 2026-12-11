@@ -84,7 +84,8 @@ fn install_replaces_a_broken_or_half_unpacked_install_and_older_versions_only() 
 
 // A stand-in for Keka: the tenant page sends the browser to another origin to sign in (a session
 // cookie), and back on the tenant it stores the tokens after a delay and their expiry later still.
-// Each connection gets its own task: Chrome opens spare connections it may never send on.
+// Each connection gets its own task: Chrome opens spare connections it may never send on. The
+// served paths show in a failed test's output, telling how far the page got.
 async fn serve_fake_keka() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -95,7 +96,10 @@ async fn serve_fake_keka() -> String {
                 let mut request = vec![0; 4096];
                 let read_bytes = stream.read(&mut request).await.unwrap();
                 let request = String::from_utf8_lossy(&request[..read_bytes]).into_owned();
-                let path = request.split_whitespace().nth(1).unwrap_or("/");
+                let Some(path) = request.split_whitespace().nth(1) else {
+                    return;
+                };
+                eprintln!("fake Keka served {path}");
                 let (status, headers, body) = match path {
                     "/" => (
                         "200 OK",

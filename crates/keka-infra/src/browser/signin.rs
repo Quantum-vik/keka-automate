@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use chromiumoxide::cdp::browser_protocol::network::Cookie as BrowserCookie;
 use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams, TargetId};
+use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
 use chromiumoxide::error::CdpError;
 use chromiumoxide::{Browser, BrowserConfig, Page};
 use futures::StreamExt as _;
@@ -30,7 +31,6 @@ const PROFILE_DELETE_RETRY_INTERVAL: Duration = Duration::from_millis(500);
 const REQUIRED_STORAGE_KEYS: [&str; 3] = ["access_token", "refresh_token", "expires_at"];
 // An expiry in seconds stays below this until the year 33658.
 const EARLIEST_EXPIRY_MS: i64 = 1_000_000_000_000;
-const READ_LOCAL_STORAGE_JS: &str = "[location.origin, Object.entries(localStorage)]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BrowserWindow {
@@ -129,10 +129,15 @@ impl SignInSession {
             .await
             .map_err(|_| SignInError::BrowserUnavailable("Chrome opened no page".to_owned()))?;
         close_other_tabs(browser, page.target_id()).await;
-        // Not `Page.navigate`: the blank page would stay in the tab's history, and a page whose tab
-        // has history can no longer close itself with `window.close()`.
-        let open_tenant_js = format!("location.replace({})", json!(self.tenant_url));
-        let _ = timeout(CDP_ANSWER_TIMEOUT, page.evaluate(open_tenant_js)).await;
+        // Run on every check, so a tab left blank by a lost try is sent to the tenant again; the
+        // flag keeps a slow first load from being restarted. Not `Page.navigate`: the blank page
+        // would stay in the tab's history, and a page whose tab has history can no longer close
+        // itself with `window.close()`.
+        let poll_js = format!(
+            "location.href !== 'about:blank' ? [location.origin, Object.entries(localStorage)] \
+             : window.tenantRequested || (window.tenantRequested = true, location.replace({}))",
+            json!(self.tenant_url)
+        );
         let mut unanswered_tab_checks = 0;
         loop {
             sleep(POLL_INTERVAL).await;
@@ -152,7 +157,8 @@ impl SignInSession {
                 }
             }
             // Reads fail while the page is on Keka's or Microsoft's sign-in, which is normal.
-            let Some(local_storage) = read_tenant_local_storage(&page, &self.tenant_origin).await
+            let Some(local_storage) =
+                open_tenant_or_read_local_storage(&page, &poll_js, &self.tenant_origin).await
             else {
                 continue;
             };
@@ -261,15 +267,24 @@ async fn close_other_tabs(browser: &Browser, sign_in_tab: &TargetId) {
     }
 }
 
-async fn read_tenant_local_storage(
+// Not `page.evaluate`: it sends the execution context id chromiumoxide last saw, which a
+// cross-origin navigation can leave pointing at a context that is gone. With none, Chrome uses the
+// page's current one, and the one command is sent before any wait for its answer.
+async fn open_tenant_or_read_local_storage(
     page: &Page,
+    poll_js: &str,
     tenant_origin: &str,
 ) -> Option<Vec<(String, String)>> {
-    let evaluation = timeout(CDP_ANSWER_TIMEOUT, page.evaluate(READ_LOCAL_STORAGE_JS))
+    let evaluation = EvaluateParams {
+        return_by_value: Some(true),
+        ..EvaluateParams::new(poll_js)
+    };
+    let answer = timeout(CDP_ANSWER_TIMEOUT, page.execute(evaluation))
         .await
         .ok()?
         .ok()?;
-    let (origin, local_storage): (String, Vec<(String, String)>) = evaluation.into_value().ok()?;
+    let (origin, local_storage): (String, Vec<(String, String)>) =
+        serde_json::from_value(answer.result.result.value?).ok()?;
     (origin == tenant_origin).then_some(local_storage)
 }
 

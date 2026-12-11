@@ -1,4 +1,5 @@
 pub mod machine_id;
+pub mod scheduler;
 
 use std::time::Duration;
 

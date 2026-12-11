@@ -512,7 +512,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
 - [ ] Phase 5 — Browser sign-in (done locally; real sign-in 11 Dec: tokens + expires_at captured, summary 200, refresh rotated, 1.0.24 loads the page; second sign-in method still to try)
 - [ ] Phase 6 — Punch engine (code done locally; real punch blocked until the U1 capture on Mon 14 Dec)
-- [ ] Phase 7 — CLI, watchdog, schedules
+- [ ] Phase 7 — CLI, watchdog, schedules (code done locally; jobs match 1.0.24 byte for byte; real install tested on the VMs in Phase 10)
 - [ ] Phase 8 — Phone server (on hold)
 - [ ] Phase 9 — Rune UI
 - [ ] Phase 10 — Packaging and release

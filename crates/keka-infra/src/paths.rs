@@ -30,6 +30,16 @@ pub fn locate_browsers_dir() -> Option<PathBuf> {
     Some(app_dir.join("ms-playwright"))
 }
 
+// Inside an AppImage the binary runs from a mount that vanishes on exit, so jobs call the
+// `.AppImage` file, as 1.0.24's do.
+#[must_use]
+pub fn locate_app_executable() -> Option<PathBuf> {
+    match non_empty_env_path("APPIMAGE") {
+        Some(appimage) if appimage.is_file() => std::path::absolute(appimage).ok(),
+        _ => env::current_exe().ok(),
+    }
+}
+
 fn non_empty_env_path(name: &str) -> Option<PathBuf> {
     env::var_os(name)
         .filter(|value| !value.is_empty())

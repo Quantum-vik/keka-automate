@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::time::Duration;
 
-use chrono::{DateTime, Local, NaiveDateTime};
+use chrono::{DateTime, Local, NaiveDateTime, NaiveTime};
 use keka_domain::attendance::{CaptureScheme, DaySummary};
 use keka_domain::history::HistoryEntry;
 use keka_domain::punch::{PunchAction, PunchGates};
@@ -61,4 +61,27 @@ pub trait PunchFiles {
     fn read_punch_gates(&self) -> PunchGates;
     fn append_history(&self, entry: &HistoryEntry);
     fn read_history(&self, max_entries: usize) -> Vec<HistoryEntry>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstalledSchedule {
+    // Without lingering, the timers stop at logout and catch up at the next login.
+    SystemdTimers { is_lingering: bool },
+    Cron,
+    LaunchAgents,
+    ScheduledTasks,
+}
+
+// Blocking: these run the OS's own scheduler commands.
+pub trait Scheduler {
+    fn install_schedule(
+        &self,
+        in_time: NaiveTime,
+        out_time: NaiveTime,
+    ) -> Result<InstalledSchedule, AppError>;
+    fn install_autostart(&self) -> Result<(), AppError>;
+}
+
+pub trait SettingsRepo {
+    fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError>;
 }

@@ -10,7 +10,8 @@ use std::sync::{Mutex, PoisonError};
 use std::{env, fs, io};
 
 use atomic::write_file_atomically;
-use keka_app::ports::PunchFiles;
+use keka_app::AppError;
+use keka_app::ports::{PunchFiles, SettingsRepo};
 use keka_domain::history::HistoryEntry;
 use keka_domain::punch::{PunchGates, WorkSchedule};
 
@@ -117,5 +118,15 @@ impl PunchFiles for DataDirFiles {
 
     fn read_history(&self, max_entries: usize) -> Vec<HistoryEntry> {
         history_file::read_history(&self.data_dir, max_entries)
+    }
+}
+
+impl SettingsRepo for DataDirFiles {
+    fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError> {
+        env_file::update_env_file(
+            &self.data_dir,
+            &[("KEKA_IN_TIME", in_time), ("KEKA_OUT_TIME", out_time)],
+        )
+        .map_err(|error| AppError::SaveSettings(error.kind()))
     }
 }

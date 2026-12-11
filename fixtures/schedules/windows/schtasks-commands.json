@@ -1,0 +1,68 @@
+[
+  {
+    "argv": [
+      "schtasks",
+      "/Create",
+      "/F",
+      "/TN",
+      "Keka\\PunchIn",
+      "/TR",
+      "\"C:\\Users\\user\\AppData\\Local\\Programs\\Auto-Keka\\Auto-Keka.exe\" --punch in --scheduled",
+      "/SC",
+      "WEEKLY",
+      "/D",
+      "MON,TUE,WED,THU,FRI",
+      "/ST",
+      "09:05"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "schtasks",
+      "/Create",
+      "/F",
+      "/TN",
+      "Keka\\PunchOut",
+      "/TR",
+      "\"C:\\Users\\user\\AppData\\Local\\Programs\\Auto-Keka\\Auto-Keka.exe\" --punch out --scheduled",
+      "/SC",
+      "WEEKLY",
+      "/D",
+      "MON,TUE,WED,THU,FRI",
+      "/ST",
+      "18:30"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "schtasks",
+      "/Create",
+      "/F",
+      "/TN",
+      "Keka\\Reauth",
+      "/TR",
+      "\"C:\\Users\\user\\AppData\\Local\\Programs\\Auto-Keka\\Auto-Keka.exe\" --check",
+      "/SC",
+      "HOURLY",
+      "/MO",
+      "6"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "schtasks",
+      "/Create",
+      "/F",
+      "/TN",
+      "Keka\\ReauthLogon",
+      "/TR",
+      "\"C:\\Users\\user\\AppData\\Local\\Programs\\Auto-Keka\\Auto-Keka.exe\" --check",
+      "/SC",
+      "ONLOGON"
+    ],
+    "stdin": null
+  }
+]

@@ -1,0 +1,15 @@
+[
+  {
+    "argv": [
+      "reg",
+      "add",
+      "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "/v",
+      "AutoKeka",
+      "/d",
+      "\"C:\\Users\\user\\AppData\\Local\\Programs\\Auto-Keka\\Auto-Keka.exe\"",
+      "/f"
+    ],
+    "stdin": null
+  }
+]

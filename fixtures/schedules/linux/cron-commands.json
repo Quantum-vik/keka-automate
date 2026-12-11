@@ -1,0 +1,24 @@
+[
+  {
+    "argv": [
+      "systemctl",
+      "--user",
+      "show-environment"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "crontab",
+      "-l"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "crontab",
+      "-"
+    ],
+    "stdin": "@reboot /usr/bin/true\n5 9 * * 1-5 DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus '/home/user/Apps 100%/Auto-Keka $HOME.AppImage' --punch in --scheduled >> /home/user/.local/share/Auto-Keka/logs/cron.log 2>&1\n30 18 * * 1-5 DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus '/home/user/Apps 100%/Auto-Keka $HOME.AppImage' --punch out --scheduled >> /home/user/.local/share/Auto-Keka/logs/cron.log 2>&1\n0 */6 * * * DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus '/home/user/Apps 100%/Auto-Keka $HOME.AppImage' --check >> /home/user/.local/share/Auto-Keka/logs/cron.log 2>&1\n"
+  }
+]

@@ -32,6 +32,12 @@ pub enum AppError {
     PunchUnconfirmed,
     #[error("clock-in request not confirmed yet")]
     ClockInRequestUnconfirmed,
+    #[error("Use 24-hour HH:MM, e.g. 09:00 and 18:00.")]
+    InvalidWorkTime,
+    #[error("could not save .env ({0})")]
+    SaveSettings(io::ErrorKind),
+    #[error("could not install the schedule: {0}")]
+    InstallSchedule(String),
 }
 
 impl AppError {

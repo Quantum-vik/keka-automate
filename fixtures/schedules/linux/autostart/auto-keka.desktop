@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Auto-Keka
+Exec="/home/user/Apps 100%%/Auto-Keka \$HOME.AppImage"
+X-GNOME-Autostart-enabled=true
+Terminal=false

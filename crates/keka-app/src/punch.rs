@@ -316,14 +316,9 @@ where
     }
 
     fn log_history(&self, kind: HistoryKind, message: String) {
-        let now = self.clock.now();
-        self.files.append_history(&HistoryEntry {
-            timestamp_ms: now.timestamp_millis(),
-            time: now.format("%H:%M").to_string(),
-            date: now.format("%Y-%m-%d").to_string(),
-            kind,
-            message,
-        });
+        tracing::info!("{message}");
+        self.files
+            .append_history(&HistoryEntry::at(self.clock.now(), kind, message));
     }
 }
 
@@ -339,6 +334,7 @@ mod tests {
     use keka_domain::time_off::{TimeOff, TimeOffKind};
 
     use super::*;
+    use crate::test_fakes::FakeNotifier;
 
     #[derive(Debug, Clone)]
     struct FakeClock(Arc<Mutex<DateTime<Local>>>);
@@ -541,15 +537,6 @@ mod tests {
         }
         fn read_history(&self, _: usize) -> Vec<HistoryEntry> {
             self.history.lock().unwrap().clone()
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeNotifier(Mutex<Vec<String>>);
-
-    impl Notifier for FakeNotifier {
-        fn notify(&self, message: &str) {
-            self.0.lock().unwrap().push(message.to_owned());
         }
     }
 

@@ -1,0 +1,73 @@
+[
+  {
+    "argv": [
+      "systemctl",
+      "--user",
+      "show-environment"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "systemctl",
+      "--user",
+      "daemon-reload"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "systemctl",
+      "--user",
+      "enable",
+      "keka-punch-in.timer",
+      "keka-punch-out.timer",
+      "keka-check.timer"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "systemctl",
+      "--user",
+      "restart",
+      "keka-punch-in.timer",
+      "keka-punch-out.timer",
+      "keka-check.timer"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "crontab",
+      "-l"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "crontab",
+      "-"
+    ],
+    "stdin": "@reboot /usr/bin/true\n"
+  },
+  {
+    "argv": [
+      "loginctl",
+      "show-user",
+      "user",
+      "-p",
+      "Linger",
+      "--value"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "loginctl",
+      "enable-linger",
+      "user"
+    ],
+    "stdin": null
+  }
+]

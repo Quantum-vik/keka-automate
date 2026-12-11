@@ -334,7 +334,8 @@ while the rest is built.
 - **Chrome for Testing 159.0.8154.59**, pinned with a SHA-256 per platform zip (Google publishes none), checked before
   unpacking. It lives in `ms-playwright/cft-<version>`, never `chromium-*`, because 1.0.24's Playwright deletes
   `chromium-*` folders it doesn't own. On Linux it runs without Chrome's sandbox, as 1.0.24's Playwright does
-  (Ubuntu 24.04's AppArmor blocks it). `chromiumoxide` logs are capped at `warn`: its debug output can carry tokens.
+  (Ubuntu 24.04's AppArmor blocks it). `chromiumoxide` logs are hard-capped at `error` in `logging.rs`'s `start_logging`, which every entry point uses:
+  its debug output can carry tokens.
 - **Password fallback (only if open decision 5 says so):** headless Continue with Password with the `.env`
   credentials, captcha OCR (screenshot → threshold 230 → 4× scale → `tesseract --psm 7 --oem 1`, A–Z0–9,
   5 characters, up to 12 tries); an OTP prompt gives exit 2.
@@ -377,7 +378,9 @@ while the rest is built.
   - systemd user units (`Persistent=true`, `enable-linger`) with a cron fallback;
   - launchd plists;
   - `schtasks`;
-  - autostart via `rune::login_item` or the same files as today.
+  - autostart: the same files and registry value as 1.0.24 (not `rune::login_item`, whose entry names differ and would
+    break upgrade and rollback).
+- Repairing missing schedules happens when the window starts, as in 1.0.24, not in `--check`.
 - **Exit:** on each OS in CI, `install` writes jobs that call the binary with the contract flags. Re-running replaces
   them in place.
 
@@ -478,7 +481,8 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | `chrono` | 0.4.46 | domain, app, infra | local time (tenant URLs use `reqwest::Url`) |
 | `tracing`, `tracing-subscriber`, `file-rotate` | 0.1.44, 0.3.23, 0.9.0 | app, infra, bin | logs, 1 MB × 3 rotation |
 | `notify-rust` | 4.19.0 | infra | notifications from timer runs |
-| `clap`, `axum`, `tokio-stream` | 4.6.10, 0.8.9, 0.3.34, 0.1.19 | bin | CLI, phone server, SSE |
+| `clap` (derive) | 4.6.10 | bin | CLI |
+| `axum`, `tokio-stream` | 0.8.9, 0.1.19 | bin | phone server, SSE (Phase 8, on hold) |
 | `rand`, `subtle`, `qrcode` | 0.10.5, 2.6.1, 0.15.0 | bin | remote token, constant-time check, QR |
 | `rune` | git `bf4d064` | bin | window, tray, single instance, headless UI tests |
 | dev: `wiremock`, `assert_cmd` | 0.6.5, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |

@@ -24,7 +24,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
         // 1.0.24 exits 2 on an unknown option rather than opening the window.
-        Some(flag) if flag.starts_with('-') => {
+        // Rune's own headless flags (`--snap`, `--tree`, …) render the window offscreen.
+        Some(flag) if flag.starts_with('-') && !rune::is_headless() => {
             eprintln!("unknown option: {flag}");
             return ExitCode::from(2);
         }

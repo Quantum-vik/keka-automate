@@ -52,6 +52,15 @@ impl KekaClient {
         })
     }
 
+    // The window can't wait 45 minutes for 1.0.24 to save a fresh token; it asks for a sign-in.
+    #[must_use]
+    pub fn with_token_wait(self, token_wait: Duration) -> Self {
+        Self {
+            token_wait_deadline: Instant::now() + token_wait,
+            ..self
+        }
+    }
+
     #[must_use]
     pub fn tenant_origin(&self) -> &str {
         &self.tenant_origin

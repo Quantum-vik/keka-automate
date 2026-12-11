@@ -11,7 +11,12 @@ keka-infra.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 rune.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+rune-kit.workspace = true
+url.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,469 @@
+use std::fmt::Write as _;
+use std::fs;
+use std::future::{Future, ready};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use chrono::NaiveDateTime;
+use keka_app::AppError;
+use keka_domain::attendance::TodayState;
+use keka_domain::punch::PunchAction;
+use keka_domain::time_off::{TimeOff, TimeOffKind};
+use keka_infra::browser::SignInError;
+use keka_infra::store::{self, env_file::read_env_file};
+use rune::{Color, Env, Runtime, TextEdit};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+use super::bridge::{Keka, Services};
+use super::commands::{Command, Outcome};
+use super::gates::{Screen, choose_screen};
+use super::scenes::{SCENES, fixture_now};
+use super::state::{License, OnboardingStep, UiState, read_status};
+use super::tray::punch_from_tray;
+use super::{WINDOW_SIZE, views};
+
+fn scene_state(scene: &str) -> UiState {
+    let (_, set_up) = SCENES.iter().find(|(name, _)| *name == scene).unwrap();
+    let mut state = UiState::default();
+    set_up(&mut state);
+    state
+}
+
+fn render_in(state: UiState, is_dark: bool) -> Runtime<UiState> {
+    let mut runtime = Runtime::new(state, views::view, WINDOW_SIZE, Env::new(is_dark, 1.0));
+    runtime.frame(0.0);
+    runtime
+}
+
+fn listen(state: &mut UiState) -> UnboundedReceiver<Command> {
+    let (sender, receiver) = unbounded_channel();
+    state.commands = Some(sender);
+    receiver
+}
+
+type GateRow = (&'static str, &'static str, fn(&mut UiState), Screen);
+
+#[test]
+fn the_gates_go_license_then_setup_then_onboarding_then_main() {
+    let rows: [GateRow; 6] = [
+        (
+            "unlicensed beats everything",
+            "main",
+            |state| {
+                let status = state.status.as_mut().unwrap();
+                status.license = License::Missing { machine_id: None };
+                status.is_browser_ready = false;
+                status.is_onboarded = false;
+            },
+            Screen::LicenseGate,
+        ),
+        (
+            "setup beats onboarding",
+            "main",
+            |state| {
+                let status = state.status.as_mut().unwrap();
+                status.is_browser_ready = false;
+                status.is_onboarded = false;
+            },
+            Screen::Setup,
+        ),
+        (
+            "onboarded skips setup",
+            "main",
+            |state| {
+                state.status.as_mut().unwrap().is_browser_ready = false;
+            },
+            Screen::Main,
+        ),
+        ("not onboarded", "onboarding", |_| {}, Screen::Onboarding),
+        (
+            "all set stays until dismissed",
+            "onboarding-done",
+            |_| {},
+            Screen::Onboarding,
+        ),
+        (
+            "nothing read yet",
+            "main",
+            |state| state.status = None,
+            Screen::Loading,
+        ),
+    ];
+    for (id, scene, adjust, screen) in rows {
+        let mut state = scene_state(scene);
+        adjust(&mut state);
+        assert_eq!(choose_screen(&state), screen, "{id}");
+    }
+    assert!(
+        render_in(scene_state("setup"), false)
+            .find("setup-log")
+            .is_some()
+    );
+}
+
+#[test]
+fn a_click_sends_its_command_unless_the_button_is_off() {
+    let failure_timestamp_ms = scene_state("main-alerts")
+        .status
+        .and_then(|status| status.last_failure)
+        .unwrap()
+        .timestamp_ms;
+    let wfh = TimeOff {
+        date: "2026-12-24".to_owned(),
+        kind: TimeOffKind::Wfh,
+        note: String::new(),
+    };
+    let rows = [
+        (
+            "license",
+            "activate",
+            Some(Command::ActivateLicense("key".to_owned())),
+        ),
+        (
+            "onboarding",
+            "onboarding-continue",
+            Some(Command::SaveTenantUrl("https://acme.keka.com".to_owned())),
+        ),
+        ("onboarding-sign-in", "sign-in", Some(Command::SignIn)),
+        ("onboarding-schedule", "finish-setup", None),
+        ("main", "clock-in", Some(Command::Punch(PunchAction::In))),
+        ("main", "clock-out", Some(Command::Punch(PunchAction::Out))),
+        ("main", "refresh", Some(Command::Refresh)),
+        ("main", "automation", Some(Command::Pause)),
+        ("main-alerts", "automation", Some(Command::Resume)),
+        ("main-alerts", "sign-in-again", Some(Command::SignIn)),
+        (
+            "main-alerts",
+            "failure-dismiss",
+            Some(Command::DismissFailure(failure_timestamp_ms)),
+        ),
+        ("settings", "time-off-add", Some(Command::AddTimeOff(wfh))),
+        (
+            "settings",
+            "time-off-remove-2026-12-11",
+            Some(Command::RemoveTimeOff("2026-12-11".to_owned())),
+        ),
+        ("settings", "settings-save-schedule", None),
+    ];
+    for (scene, key, expected) in rows {
+        let mut state = scene_state(scene);
+        state.license_key = TextEdit::new(" key ");
+        state.time_off_date = TextEdit::new("2026-12-24");
+        state.time_off_kind = TimeOffKind::Wfh;
+        let mut commands = listen(&mut state);
+        let mut runtime = render_in(state, false);
+        runtime.click(key);
+        assert_eq!(commands.try_recv().ok(), expected, "{scene}/{key}");
+    }
+}
+
+#[test]
+fn a_running_command_holds_its_button_until_its_own_answer() {
+    let mut state = scene_state("onboarding");
+    let mut commands = listen(&mut state);
+    let mut runtime = render_in(state, false);
+    let answer = |runtime: &mut Runtime<UiState>, command: Command, outcome: Outcome| {
+        runtime.update(move |state, tx| state.apply_outcome(&command, outcome, tx));
+        runtime.frame(0.0);
+    };
+
+    runtime.click("onboarding-continue");
+    answer(&mut runtime, commands.try_recv().unwrap(), Outcome::Done);
+    assert_eq!(runtime.state.onboarding_step, OnboardingStep::SignIn);
+
+    runtime.click("sign-in");
+    assert_eq!(commands.try_recv().ok(), Some(Command::SignIn));
+    runtime.update(|state, _| state.send(Command::SignIn));
+    assert!(
+        commands.try_recv().is_err(),
+        "a second click opens no second Chrome"
+    );
+    answer(&mut runtime, Command::Refresh, Outcome::NeedsSignIn);
+    assert!(
+        runtime.state.is_running(&Command::SignIn),
+        "a stray answer frees nothing"
+    );
+    assert!(runtime.find("sign-in-waiting").is_some());
+
+    answer(
+        &mut runtime,
+        Command::SignIn,
+        Outcome::Failed("closed".to_owned()),
+    );
+    assert_eq!(runtime.state.onboarding_step, OnboardingStep::SignIn);
+    assert!(runtime.find("form-error").is_some() && runtime.find("toast").is_none());
+    runtime.click("sign-in");
+    answer(
+        &mut runtime,
+        commands.try_recv().unwrap(),
+        Outcome::SignedIn,
+    );
+    assert_eq!(runtime.state.onboarding_step, OnboardingStep::Schedule);
+}
+
+#[test]
+fn the_tray_punches_only_from_an_idle_dashboard() {
+    let rows = [
+        ("license gate", "license", false, None),
+        ("onboarding", "onboarding", false, None),
+        ("busy dashboard", "main", true, None),
+        (
+            "idle dashboard",
+            "main",
+            false,
+            Some(Command::Punch(PunchAction::In)),
+        ),
+    ];
+    for (id, scene, is_busy, expected) in rows {
+        let mut state = scene_state(scene);
+        let mut commands = listen(&mut state);
+        if is_busy {
+            state.running.push(Command::Refresh);
+        }
+        punch_from_tray(&mut state, PunchAction::In);
+        assert_eq!(commands.try_recv().ok(), expected, "{id}");
+    }
+}
+
+fn hash_bytes(hash: &mut u64, bytes: &[u8]) {
+    for byte in bytes {
+        *hash = (*hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+}
+
+fn hash_color(hash: &mut u64, color: Color) {
+    for channel in [color.r, color.g, color.b, color.a] {
+        hash_bytes(hash, &channel.to_bits().to_le_bytes());
+    }
+}
+
+// Paint only, and no x or width: those move with each platform's font widths.
+fn hash_paint(runtime: &Runtime<UiState>) -> u64 {
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    for element in runtime.elements() {
+        hash_bytes(&mut hash, element.key.as_deref().unwrap_or("").as_bytes());
+        hash_bytes(&mut hash, element.role.as_bytes());
+        for value in [element.radius, element.rect[1], element.rect[3]] {
+            hash_bytes(&mut hash, &value.round().to_bits().to_le_bytes());
+        }
+        hash_color(&mut hash, element.fill);
+        hash_color(
+            &mut hash,
+            element.border_color.unwrap_or(Color::TRANSPARENT),
+        );
+    }
+    hash
+}
+
+#[test]
+fn every_scene_keeps_its_pinned_look() {
+    let baseline = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/look.txt");
+    let mut looks = String::new();
+    for (scene, _) in SCENES {
+        for (appearance, is_dark) in [("light", false), ("dark", true)] {
+            let mut runtime = render_in(scene_state(scene), is_dark);
+            runtime.settle_all();
+            runtime.frame(0.0);
+            let _ = writeln!(looks, "{scene}|{appearance}|{:016x}", hash_paint(&runtime));
+        }
+    }
+    if std::env::var("RUNE_BLESS").is_ok_and(|value| value != "0") {
+        fs::write(&baseline, &looks).unwrap();
+        return;
+    }
+    let pinned = fs::read_to_string(&baseline).expect("no baseline: run with RUNE_BLESS=1");
+    assert_eq!(
+        looks, pinned,
+        "a scene's look changed; accept it with RUNE_BLESS=1"
+    );
+}
+
+#[derive(Default)]
+struct FakeKeka {
+    sign_ins: Mutex<Vec<String>>,
+}
+
+impl Keka for FakeKeka {
+    fn install_browser(
+        &self,
+        _browsers_dir: &Path,
+    ) -> impl Future<Output = Result<(), SignInError>> {
+        ready(Ok(()))
+    }
+
+    fn sign_in(
+        &self,
+        _browsers_dir: &Path,
+        tenant_url: &str,
+        _data_dir: &Path,
+    ) -> impl Future<Output = Result<(), SignInError>> {
+        self.sign_ins.lock().unwrap().push(tenant_url.to_owned());
+        ready(Ok(()))
+    }
+
+    fn read_today_state(
+        &self,
+        _tenant_url: &str,
+        _data_dir: &Path,
+        _now: NaiveDateTime,
+    ) -> impl Future<Output = Result<TodayState, AppError>> {
+        ready(Err(AppError::Unauthorized))
+    }
+}
+
+fn run_commands(data_dir: &Path, commands: Vec<Command>) -> (Vec<Outcome>, Vec<String>) {
+    let services = Services {
+        data_dir: data_dir.to_owned(),
+        browsers_dir: data_dir.join("ms-playwright"),
+        export_dir: data_dir.join("export"),
+        keka: FakeKeka::default(),
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let outcomes = commands
+        .into_iter()
+        .map(|command| runtime.block_on(services.run_command(command, fixture_now())))
+        .collect();
+    (outcomes, services.keka.sign_ins.into_inner().unwrap())
+}
+
+fn leave(date: &str) -> TimeOff {
+    TimeOff {
+        date: date.to_owned(),
+        kind: TimeOffKind::Leave,
+        note: String::new(),
+    }
+}
+
+fn name_outcome(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Done => "done",
+        Outcome::Notice(_) => "notice",
+        Outcome::Failed(_) => "failed",
+        Outcome::ReadToday(_) => "read today",
+        Outcome::NeedsSignIn => "needs sign-in",
+        Outcome::SignedIn => "signed in",
+    }
+}
+
+#[test]
+fn commands_validate_then_change_only_their_data_folder() {
+    let data_dir = tempfile::tempdir().unwrap();
+    fs::create_dir(data_dir.path().join("export")).unwrap();
+    let schedule = |in_time: &str| Command::ApplySchedule {
+        in_time: in_time.to_owned(),
+        out_time: "18:15".to_owned(),
+    };
+    let rows = [
+        ("sign-in before a tenant", Command::SignIn, "failed"),
+        (
+            "bad url",
+            Command::SaveTenantUrl("acme".to_owned()),
+            "failed",
+        ),
+        (
+            "url",
+            Command::SaveTenantUrl("https://acme.keka.com/".to_owned()),
+            "done",
+        ),
+        ("sign-in goes to the fake", Command::SignIn, "signed in"),
+        (
+            "a 401 asks for a sign-in",
+            Command::Refresh,
+            "needs sign-in",
+        ),
+        ("punch", Command::Punch(PunchAction::In), "failed"),
+        ("bad schedule", schedule("25:00"), "failed"),
+        ("schedule", schedule("9:30"), "notice"),
+        (
+            "bad date",
+            Command::AddTimeOff(leave("2026-13-01")),
+            "failed",
+        ),
+        (
+            "time off",
+            Command::AddTimeOff(leave("2026-12-24")),
+            "notice",
+        ),
+        (
+            "second time off",
+            Command::AddTimeOff(leave("2026-12-31")),
+            "notice",
+        ),
+        (
+            "remove",
+            Command::RemoveTimeOff("2026-12-24".to_owned()),
+            "notice",
+        ),
+        ("pause", Command::Pause, "notice"),
+        ("resume", Command::Resume, "notice"),
+        (
+            "bad license",
+            Command::ActivateLicense("not-a-key".to_owned()),
+            "failed",
+        ),
+        ("dismiss nothing", Command::DismissFailure(1), "failed"),
+        ("export", Command::ExportCsv, "notice"),
+    ];
+    let commands = rows.iter().map(|(_, command, _)| command.clone()).collect();
+    let (outcomes, sign_ins) = run_commands(data_dir.path(), commands);
+    for ((id, _, expected), outcome) in rows.iter().zip(&outcomes) {
+        assert_eq!(name_outcome(outcome), *expected, "{id}: {outcome:?}");
+    }
+    assert_eq!(sign_ins, ["https://acme.keka.com"]);
+
+    let status = read_status(
+        data_dir.path(),
+        &PathBuf::from("ms-playwright"),
+        fixture_now(),
+    );
+    assert_eq!(status.tenant_url, "https://acme.keka.com");
+    assert_eq!(status.schedule_in.format("%H:%M").to_string(), "09:30");
+    let dates: Vec<_> = status
+        .time_off
+        .iter()
+        .map(|entry| entry.date.as_str())
+        .collect();
+    assert_eq!(dates, ["2026-12-31"]);
+    assert!(!status.is_paused && !status.is_licensed());
+    assert!(
+        store::read_license_key(data_dir.path()).is_none(),
+        "a refused key is not saved"
+    );
+    assert_eq!(
+        read_env_file(data_dir.path()).unwrap().get("KEKA_OUT_TIME"),
+        Some("18:15")
+    );
+    assert!(
+        data_dir
+            .path()
+            .join("export/auto-keka-attendance-20261210.csv")
+            .is_file()
+    );
+}
+
+#[test]
+fn an_unreadable_time_off_file_is_never_overwritten() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let time_off_file = data_dir.path().join("timeoff.json");
+    fs::write(&time_off_file, "[{").unwrap();
+    let (outcomes, _) = run_commands(
+        data_dir.path(),
+        vec![
+            Command::AddTimeOff(leave("2026-12-25")),
+            Command::RemoveTimeOff("2026-12-31".to_owned()),
+        ],
+    );
+    assert!(
+        outcomes
+            .iter()
+            .all(|outcome| name_outcome(outcome) == "failed")
+    );
+    assert_eq!(
+        fs::read_to_string(&time_off_file).unwrap(),
+        "[{",
+        "an unreadable file is kept"
+    );
+}

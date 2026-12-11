@@ -34,6 +34,7 @@ wiremock = "0.6.5"
 windows-registry = "0.101.0"
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rune = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "bf4d0641256101a555dff97b78e383d4a8830952", default-features = false }
 
 # Rune's own [patch.crates-io] at the same rev: Cargo does not inherit a git dependency's patches
 # (Rune crates/rune/README.md, "Depending on Rune"). Every line keeps the one URL and rev.

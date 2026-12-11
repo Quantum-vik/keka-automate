@@ -29,6 +29,15 @@ impl TimeOffKind {
             _ => Self::Leave,
         }
     }
+
+    #[must_use]
+    pub fn as_label(self) -> &'static str {
+        match self {
+            Self::Leave => "leave",
+            Self::Holiday => "holiday",
+            Self::Wfh => "wfh",
+        }
+    }
 }
 
 #[must_use]

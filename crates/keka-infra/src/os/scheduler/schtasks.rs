@@ -1,7 +1,8 @@
+use chrono::NaiveTime;
 use keka_app::AppError;
 use keka_app::ports::InstalledSchedule;
 
-use super::{CommandRunner, Job};
+use super::{CommandRunner, InstalledJobs, Job};
 
 fn task_name(job: Job) -> &'static str {
     match job {
@@ -9,6 +10,18 @@ fn task_name(job: Job) -> &'static str {
         Job::PunchOut(_) => r"Keka\PunchOut",
         Job::Check => r"Keka\Reauth",
     }
+}
+
+// `None` when `schtasks` itself couldn't run; a task it can't find just reads as missing.
+pub fn read_installed_jobs(runner: &impl CommandRunner) -> Option<InstalledJobs> {
+    let is_present = |job| -> Option<bool> {
+        let query = runner.run(&["schtasks", "/Query", "/TN", task_name(job)], None);
+        query.ok().map(|output| output.is_success)
+    };
+    Some(InstalledJobs {
+        has_punch_jobs: is_present(Job::PunchIn(NaiveTime::MIN))?,
+        has_check_job: is_present(Job::Check)?,
+    })
 }
 
 pub fn install(

@@ -1,11 +1,11 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-use chrono::Timelike as _;
+use chrono::{NaiveTime, Timelike as _};
 use keka_app::AppError;
 use keka_app::ports::InstalledSchedule;
 
-use super::{CommandRunner, Job, require_utf8, write_job_file};
+use super::{CommandRunner, InstalledJobs, Job, require_utf8, write_job_file};
 
 pub const PLIST_HEADER: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
 <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -24,6 +24,20 @@ fn log_name(job: Job) -> &'static str {
         Job::PunchIn(_) => "keka_punch_in.log",
         Job::PunchOut(_) => "keka_punch_out.log",
         Job::Check => "keka_reauth.log",
+    }
+}
+
+#[must_use]
+pub fn read_installed_jobs(launch_agents_dir: &Path) -> InstalledJobs {
+    let has_plist = |job| {
+        launch_agents_dir
+            .join(format!("{}.plist", launchd_label(job)))
+            .is_file()
+    };
+    InstalledJobs {
+        has_punch_jobs: has_plist(Job::PunchIn(NaiveTime::MIN))
+            && has_plist(Job::PunchOut(NaiveTime::MIN)),
+        has_check_job: has_plist(Job::Check),
     }
 }
 

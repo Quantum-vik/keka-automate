@@ -2,7 +2,7 @@ use chrono::Timelike as _;
 use keka_app::AppError;
 use keka_app::ports::InstalledSchedule;
 
-use super::{CommandRunner, Job};
+use super::{CommandRunner, InstalledJobs, Job};
 
 // 1.0.24's `_is_keka_cron_line`, so an upgrade replaces source installs' and 1.0's lines too.
 const KEKA_MARKERS: [&str; 5] = [
@@ -51,6 +51,20 @@ fn quote_for_shell(text: &str) -> String {
     } else {
         format!("'{}'", text.replace('\'', "'\"'\"'"))
     }
+}
+
+// `None` when the crontab couldn't be read.
+pub fn read_installed_jobs(runner: &impl CommandRunner) -> Option<InstalledJobs> {
+    let lines = read_crontab(runner).ok()?;
+    let has_line = |markers: [&str; 2]| {
+        lines
+            .iter()
+            .any(|line| markers.iter().any(|marker| line.contains(marker)))
+    };
+    Some(InstalledJobs {
+        has_punch_jobs: has_line(["keka_punch_in.py", "--punch in"]),
+        has_check_job: has_line(["keka_check", "--check"]),
+    })
 }
 
 // A crontab that couldn't be read is never rewritten: that would drop the user's own jobs.

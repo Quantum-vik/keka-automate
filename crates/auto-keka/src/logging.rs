@@ -13,7 +13,8 @@ const APP_LOG_BYTES: u64 = 1_000_000;
 const OWN_TARGETS: [&str; 2] = ["keka_", "auto_keka"];
 
 // Every failure here is ignored: a run that can't log must still punch.
-pub fn start_logging(data_dir: &Path, run_log_name: &str) {
+// The window logs to `auto-keka.log` only, as 1.0.24 does; a command-line run also has its own.
+pub fn start_logging(data_dir: &Path, run_log_name: Option<&str>) {
     let logs_dir = data_dir.join("logs");
     let _ = fs::create_dir_all(&logs_dir);
     let app_log_path = logs_dir.join("auto-keka.log");
@@ -36,7 +37,9 @@ pub fn start_logging(data_dir: &Path, run_log_name: &str) {
             .with_writer(Mutex::new(file))
     };
     let app_layer = open_for_append(&app_log_path).map(file_layer);
-    let run_layer = open_for_append(&logs_dir.join(run_log_name)).map(file_layer);
+    let run_layer = run_log_name
+        .and_then(|run_log_name| open_for_append(&logs_dir.join(run_log_name)))
+        .map(file_layer);
     let filter = build_log_filter(std::env::var("RUST_LOG").ok().as_deref());
     let _ = tracing_subscriber::registry()
         .with(Layer::and_then(app_layer, run_layer).with_filter(filter))
@@ -164,7 +167,7 @@ mod tests {
             for (number, label) in (1..).zip(older_logs) {
                 write_labelled(&logs_dir.join(format!("auto-keka.log.{number}")), label, 0);
             }
-            start_logging(data_dir.path(), "run.log");
+            start_logging(data_dir.path(), Some("run.log"));
             let mut expected: Vec<_> = expected
                 .iter()
                 .map(|&(file, label)| (file.to_owned(), label.to_owned()))
@@ -182,7 +185,7 @@ mod tests {
             fs::create_dir_all(&logs_dir).unwrap();
             write_labelled(&logs_dir.join("auto-keka.log"), "log", 1_000_000);
             fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o500)).unwrap();
-            start_logging(data_dir.path(), "run.log");
+            start_logging(data_dir.path(), Some("run.log"));
             fs::set_permissions(&logs_dir, fs::Permissions::from_mode(0o700)).unwrap();
             let unrotated = [("auto-keka.log".to_owned(), "log".to_owned())];
             assert_eq!(

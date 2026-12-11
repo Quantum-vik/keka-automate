@@ -5,6 +5,7 @@ pub mod history;
 pub mod license;
 pub mod punch;
 pub mod session;
+pub mod stats;
 pub mod time_off;
 
 use std::fmt::Write as _;

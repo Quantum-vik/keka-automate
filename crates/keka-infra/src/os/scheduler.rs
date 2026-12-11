@@ -178,6 +178,12 @@ impl UserSession {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstalledJobs {
+    pub has_punch_jobs: bool,
+    pub has_check_job: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct OsScheduler<Runner> {
     pub runner: Runner,
@@ -280,6 +286,22 @@ impl<Runner: CommandRunner> OsScheduler<Runner> {
             &Job::all(in_time, out_time),
             require_utf8(&self.app_path, "app path")?,
         )
+    }
+
+    // 1.0.24's `schedule_status`, with its job names; `None` when the OS couldn't be asked.
+    pub fn read_installed_jobs(&self) -> Option<InstalledJobs> {
+        if cfg!(target_os = "macos") {
+            Some(launchd::read_installed_jobs(&self.launch_agents_dir()))
+        } else if cfg!(windows) {
+            schtasks::read_installed_jobs(&self.runner)
+        } else if systemd::is_timer_enabled(&self.runner, Job::PunchIn(NaiveTime::MIN)) {
+            Some(InstalledJobs {
+                has_punch_jobs: true,
+                has_check_job: systemd::is_timer_enabled(&self.runner, Job::Check),
+            })
+        } else {
+            cron::read_installed_jobs(&self.runner)
+        }
     }
 
     pub fn install_linux_autostart(&self) -> Result<(), AppError> {

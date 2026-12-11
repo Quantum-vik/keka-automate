@@ -1,0 +1,18 @@
+[
+{"t": "rectangle", "x": 0, "y": 25, "w": 200, "h": 64, "c": "blue", "text": "today = row for\ngetcurrentdate", "s": 16, "id": "r0"},
+{"t": "diamond", "x": 250, "y": 0, "w": 230, "h": 114, "c": "ask", "text": "Today has\na log?", "s": 16, "id": "d1"},
+{"t": "diamond", "x": 540, "y": 0, "w": 230, "h": 114, "c": "ask", "text": "A pair ends\nat lastLog?", "s": 16, "id": "d2"},
+{"t": "rectangle", "x": 830, "y": 25, "w": 170, "h": 64, "c": "ok", "text": "IN", "s": 16, "id": "in"},
+{"t": "arrow", "x": 204, "y": 57, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "r0", "to": "d1"},
+{"t": "arrow", "x": 484, "y": 57, "c": "bluezone", "sw": 2, "p": [[0, 0], [52, 0]], "from": "d1", "to": "d2"},
+{"t": "text", "x": 510, "y": 30, "s": 16, "c": "body", "text": "yes", "a": "center"},
+{"t": "arrow", "x": 774, "y": 57, "c": "okzone", "sw": 2, "p": [[0, 0], [52, 0]], "from": "d2", "to": "in"},
+{"t": "text", "x": 800, "y": 30, "s": 16, "c": "ok", "text": "no", "a": "center"},
+{"t": "rectangle", "x": 250, "y": 190, "w": 230, "h": 64, "c": "white", "text": "OUT\n(not in today)", "s": 16, "id": "o1"},
+{"t": "rectangle", "x": 540, "y": 190, "w": 230, "h": 64, "c": "white", "text": "OUT\n(last pair closed)", "s": 16, "id": "o2"},
+{"t": "arrow", "x": 365, "y": 118, "c": "line", "sw": 2, "p": [[0, 0], [0, 68]], "from": "d1", "to": "o1"},
+{"t": "text", "x": 379, "y": 140, "s": 16, "c": "body", "text": "no"},
+{"t": "arrow", "x": 655, "y": 118, "c": "line", "sw": 2, "p": [[0, 0], [0, 68]], "from": "d2", "to": "o2"},
+{"t": "text", "x": 669, "y": 140, "s": 16, "c": "body", "text": "yes"},
+{"t": "text", "x": 830, "y": 200, "s": 16, "c": "ask", "text": "hypothesis U3:\ncheck in Phase 0"}
+]

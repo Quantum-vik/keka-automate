@@ -1,0 +1,19 @@
+%%{init: {"sequence": {"actorMargin": 110, "wrap": false}}}%%
+sequenceDiagram
+  participant T as OS timer
+  participant P as punch
+  participant A as auth
+  participant K as Keka API
+  participant D as data dir
+  T->>P: --punch out --scheduled
+  P->>P: gates (pause, day off, window)
+  P->>A: token()
+  A-->>P: access token (refreshed if needed)
+  P->>K: GET summary
+  K-->>P: today's row
+  P->>P: today_state() is OUT? stop, no double punch
+  P->>K: POST webclockin (punchStatus Out)
+  loop up to 30 s
+    P->>K: GET summary
+  end
+  P->>D: history "Clocked out"

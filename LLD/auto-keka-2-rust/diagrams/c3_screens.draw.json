@@ -1,0 +1,17 @@
+[
+{"t": "rectangle", "x": 0, "y": 30, "w": 170, "h": 70, "c": "warn", "text": "License\ngate", "s": 16, "id": "g"},
+{"t": "rectangle", "x": 220, "y": 30, "w": 180, "h": 70, "c": "ask", "text": "Setup: Chrome\ndownload", "s": 16, "id": "s"},
+{"t": "rectangle", "x": 450, "y": 30, "w": 220, "h": 70, "c": "blue", "text": "Onboarding\naccount·OTP·times", "s": 16, "id": "o"},
+{"t": "rectangle", "x": 720, "y": 20, "w": 280, "h": 90, "c": "hero", "text": "Main view\nstatus · punch · week\nactivity · banners", "s": 16, "id": "mv"},
+{"t": "arrow", "x": 174, "y": 65, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "g", "to": "s"},
+{"t": "text", "x": 195, "y": 0, "s": 16, "c": "body", "text": "licensed", "a": "center"},
+{"t": "arrow", "x": 404, "y": 65, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "s", "to": "o"},
+{"t": "text", "x": 425, "y": 0, "s": 16, "c": "body", "text": "ready", "a": "center"},
+{"t": "arrow", "x": 674, "y": 65, "c": "bluezone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "o", "to": "mv"},
+{"t": "text", "x": 695, "y": 0, "s": 16, "c": "body", "text": "done", "a": "center"},
+{"t": "rectangle", "x": 720, "y": 170, "w": 130, "h": 60, "c": "blue", "text": "Settings", "s": 16, "id": "st"},
+{"t": "rectangle", "x": 870, "y": 170, "w": 130, "h": 60, "c": "user", "text": "Tray menu", "s": 16, "id": "tr"},
+{"t": "arrow", "x": 785, "y": 114, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 52]], "from": "mv", "to": "st"},
+{"t": "arrow", "x": 935, "y": 114, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 52]], "from": "mv", "to": "tr"},
+{"t": "text", "x": 0, "y": 180, "s": 16, "c": "title", "text": "Headless tests: App::headless_runtime\nclicks + element-tree asserts; --snap PNG\nper screen in CI"}
+]

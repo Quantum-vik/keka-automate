@@ -1,0 +1,19 @@
+[
+{"t": "text", "x": 0, "y": 0, "s": 16, "c": "user", "text": "TIMER RUN  --punch / --check"},
+{"t": "rectangle", "x": 0, "y": 30, "w": 400, "h": 250, "c": "userzone"},
+{"t": "rectangle", "x": 30, "y": 60, "w": 340, "h": 56, "c": "user", "text": "main(): parse CLI", "s": 16, "id": "m"},
+{"t": "rectangle", "x": 30, "y": 140, "w": 340, "h": 56, "c": "hero", "text": "current-thread tokio\nblock_on(run_punch)", "s": 16, "id": "rt"},
+{"t": "rectangle", "x": 30, "y": 214, "w": 340, "h": 50, "c": "white", "text": "exit 0 / 1 / 2", "s": 16, "id": "ex"},
+{"t": "arrow", "x": 200, "y": 120, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 16]], "from": "m", "to": "rt"},
+{"t": "arrow", "x": 200, "y": 200, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 10]], "from": "rt", "to": "ex"},
+{"t": "text", "x": 460, "y": 0, "s": 16, "c": "title", "text": "WINDOW RUN  (no args)"},
+{"t": "rectangle", "x": 460, "y": 30, "w": 540, "h": 250, "c": "bluezone"},
+{"t": "rectangle", "x": 490, "y": 60, "w": 220, "h": 80, "c": "hero", "text": "tokio multi-thread\nkeka-app · axum", "s": 16, "id": "mt"},
+{"t": "rectangle", "x": 760, "y": 60, "w": 220, "h": 80, "c": "blue", "text": "Rune UI thread\nview · handlers", "s": 16, "id": "ui"},
+{"t": "arrow", "x": 756, "y": 85, "c": "bluezone", "sw": 2, "p": [[0, 0], [-42, 0]], "from": "ui", "to": "mt"},
+{"t": "text", "x": 735, "y": 150, "s": 16, "c": "body", "text": "Command", "a": "center"},
+{"t": "arrow", "x": 714, "y": 118, "c": "aizone", "sw": 2, "p": [[0, 0], [42, 0]], "from": "mt", "to": "ui"},
+{"t": "text", "x": 735, "y": 176, "s": 16, "c": "ai", "text": "AppHandle wake\n(new state)", "a": "center"},
+{"t": "rectangle", "x": 490, "y": 210, "w": 220, "h": 54, "c": "white", "text": "phone :8377", "s": 16, "id": "ph"},
+{"t": "arrow", "x": 600, "y": 144, "c": "bluezone", "sw": 2, "p": [[0, 0], [0, 62]], "from": "mt", "to": "ph"}
+]

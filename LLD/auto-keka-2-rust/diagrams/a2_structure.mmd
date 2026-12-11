@@ -1,0 +1,47 @@
+flowchart TB
+  subgraph OS["This computer · OS"]
+    direction TB
+    TIMER["systemd · launchd · schtasks<br/>keka-punch-in/out, keka-check"]
+    PHONE["Phone browser<br/>LAN or Tailscale"]
+  end
+  subgraph BIN["auto-keka · Rust binary"]
+    direction TB
+    CLI["CLI dispatch (clap)<br/>--punch · --check · --version"]
+    UI["Rune window + tray<br/>views · headless tests"]
+    SRV["axum phone server<br/>:8377 · ui/index.html"]
+  end
+  subgraph APP["keka-app · business logic"]
+    direction TB
+    PUNCH["services<br/>punch · auth · watchdog<br/>status · settings · license"]
+    PORTS["ports<br/>traits the services need"]
+  end
+  subgraph INFRA["keka-infra · adapters"]
+    direction TB
+    API["keka/<br/>HTTP client · token"]
+    BROW["browser/<br/>CDP + tesseract"]
+    DATA[("store/<br/>session.json · .env · history")]
+    OSAD["os/<br/>scheduler · notify · machine id"]
+  end
+  DOM["keka-domain<br/>types and rules, no IO"]
+  subgraph EXT["Outside"]
+    direction TB
+    KEKA["Keka tenant API<br/>/k/attendance/api/…"]
+    IDP["app.keka.com<br/>OIDC /connect/token"]
+    CFT["Chrome for Testing<br/>(sign-in only)"]
+    GH["GitHub Releases<br/>update check"]
+  end
+  TIMER -->|"runs --punch / --check"| CLI
+  PHONE -->|"?t=token"| SRV
+  CLI --> PUNCH
+  UI --> PUNCH
+  SRV --> PUNCH
+  PUNCH --> PORTS
+  API -.->|"implements"| PORTS
+  DATA -.-> PORTS
+  BROW -.-> PORTS
+  OSAD -.-> PORTS
+  PUNCH --> DOM
+  API -->|"Bearer token"| KEKA
+  API -->|"refresh"| IDP
+  BROW --> CFT
+  UI -.->|"latest release"| GH

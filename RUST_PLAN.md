@@ -418,8 +418,15 @@ while the rest is built.
   - DMG, signed and notarized when the secrets exist;
   - exe, signed when the secret exists;
   - `SHA256SUMS.txt`.
-- Smoke test: `--version`, `--app-path`, and a headless `--snap` of the main screen. Real sign-in checks on Windows and
-  macOS machines.
+- Smoke test (all three OSes, empty temp home): `--version`, `--app-path`, `--machine-id`, `--check` exits 1. `--snap`
+  needs Rune's `tooling` feature, which the shipped binary leaves out; `rust.yml` snaps every scene from the debug build.
+  Real sign-in checks on Windows and macOS machines.
+- **Names kept from 1.0** so 2.0 drops in place: `Auto-Keka-x86_64.AppImage`, `Auto-Keka-macos.dmg` → `Auto-Keka.app` whose
+  executable is `Contents/MacOS/keka_ui` (1.0's macOS schedules call that path) with bundle id `Auto-Keka`,
+  `Auto-Keka.exe`, `SHA256SUMS.txt`.
+- **Tag guard:** `release.yml` refuses any tag but `v2.N.N-alpha.N` that equals `v` + the `Cargo.toml` version, and always
+  publishes with `--prerelease`. A manual run (`gh workflow run release.yml --ref rust-rewrite`) builds the artifacts with
+  no release, for VM tests.
 - **Pre-release tags only: `v2.0.0-alpha.N`.** They publish as GitHub pre-releases, which 1.0.x's update check
   ignores. A plain `v2.0.0` would prompt every 1.0.x user.
 - **Exit:** an alpha installs and runs on Linux, Windows and macOS. Its schedules punch through the API.
@@ -444,7 +451,7 @@ only the files listed under **Kept**. Git history keeps the rest, and 1.0.24 sta
 | --- | --- | --- |
 | Python app | `keka_*.py`, `license.py`, `requirements.txt`, `requirements-dev.txt`, `tests/` (Python), `__pycache__/`, `.pytest_cache/`, `.venv/` | Rewritten in `crates/` |
 | Launchers and installers | `Auto-Keka.sh` / `.bat` / `.command`, `setup.sh`, `setup.ps1`, `bootstrap.py`, `bootstrap.ps1`, `scheduling/` | The binary installs and schedules itself (Phase 7) |
-| Packaging | `packaging/` (Nuitka, AppImage, DMG, icons, signing, native-window check, RPM), `build-rpm.sh` | Replaced by Rust packaging (Phase 10) |
+| Packaging | the 1.0-only parts of `packaging/` (Nuitka builds, native-window check, RPM), `build-rpm.sh` | 2.0's `release.yml` keeps `make_appimage.sh`, `make_dmg.sh`, `sign_macos.sh`, `sign_windows.ps1`, `smoke_test.sh`; `make_icon.py` (needs Pillow) is replaced by a committed `icon.png` |
 | Swift client | `macos/`, `--serve`, `sidecar.json`, `Auto-Keka-macos-native.dmg` | Rune is native on macOS |
 | CI | Python jobs in `.github/workflows/ci.yml` (tests, installer, `macos-client`), the Python and `macos-native` jobs in `release.yml`, `.github/scripts/smoke.py` | `rust.yml` and the Rust release job replace them |
 | Fixture generators | `fixtures/gen_fixtures.py`, `fixtures/gen_schedule_fixtures.py` | They run 1.0.24's Python to record the expected data; the recorded fixtures stay |

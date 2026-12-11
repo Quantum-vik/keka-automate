@@ -100,6 +100,7 @@ would have punched at 11:35.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI flags      | `--punch in\|out [--scheduled]`, `--check`, `--version`, `--app-path`, `--machine-id`, `--help`                                                                                   |
 | Exit codes     | 0 ok, 1 retryable failure, 2 needs the user (sign in again)                                                                                                                        |
+| CLI arguments  | 2.0 change: a positional argument (`Auto-Keka foo`) exits 2 instead of opening the window; nothing launches the app with arguments, and a typo in a headless run must not open a window that hangs |
 | Data dir       | Linux `$XDG_DATA_HOME\|~/.local/share/Auto-Keka`, macOS `~/Library/Application Support/Auto-Keka`, Windows `%APPDATA%\Auto-Keka`                                                  |
 | Files          | `.env` keys, `history.jsonl` lines `{ts,time,date,kind,msg}`, `timeoff.json`, `paused.flag`, `failure_dismissed`, `license.key`, `remote_token`                                   |
 | `session.json` | Stays in Playwright storage-state format (`cookies[]`, `origins[].localStorage[]`). Only one writer at a time, under `session.lock`, so 1.0.24 can still read it after a rollback |

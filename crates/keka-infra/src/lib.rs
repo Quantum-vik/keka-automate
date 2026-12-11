@@ -1,5 +1,5 @@
-//! Auto-Keka adapters: the file-backed repositories, the Keka HTTP client, browser sign-in, the
-//! OS scheduler, notifier and machine id. Implements the ports `keka-app` declares.
+//! Auto-Keka's adapters: the data files, the Keka HTTP clients and the OS lookups behind
+//! `keka-app`'s ports.
 
 pub mod keka;
 pub mod os;

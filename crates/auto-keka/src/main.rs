@@ -1,5 +1,4 @@
-//! Auto-Keka 2.0: the binary. Parses the command line before any UI starts, so timer runs
-//! (`--punch`, `--check`) never need a display; with no arguments it opens the window.
+//! Auto-Keka 2.0. Parses the command line before any UI starts, so timer runs never need a display.
 
 mod ui;
 
@@ -7,6 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use chrono::Local;
+use keka_app::AppError;
 use keka_app::shadow::record_scheduled_punch;
 use keka_domain::punch::{PunchAction, PunchGates, WorkSchedule};
 use keka_infra::keka::KekaClient;
@@ -38,7 +38,6 @@ fn print_version() {
     println!("Auto-Keka {}", env!("CARGO_PKG_VERSION"));
 }
 
-/// What a buyer sends the seller to get a key that only unlocks this machine; 1.0.24's output.
 #[allow(clippy::print_stdout, reason = "CLI output")]
 fn print_machine_id() {
     match keka_infra::os::machine_id::read_machine_id() {
@@ -47,7 +46,6 @@ fn print_machine_id() {
     }
 }
 
-/// `--punch in|out [--scheduled]`. Only the shadow run (`--scheduled --shadow`) exists so far.
 fn run_punch(args: &[String]) -> ExitCode {
     let action = match args.first().map(String::as_str) {
         Some("in") => PunchAction::In,
@@ -66,13 +64,19 @@ fn run_punch(args: &[String]) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Auto-Keka shadow run failed: {error:#}");
-            ExitCode::FAILURE
+            exit_code_for(&error)
         }
     }
 }
 
-/// Decides the scheduled punch from live Keka data without punching, refreshing or writing
-/// `session.json`, and appends the decision to `logs/shadow.jsonl`. A skip still exits 0.
+fn exit_code_for(error: &anyhow::Error) -> ExitCode {
+    ExitCode::from(
+        error
+            .downcast_ref::<AppError>()
+            .map_or(1, AppError::exit_code),
+    )
+}
+
 fn run_shadow_punch(action: PunchAction) -> anyhow::Result<()> {
     // Every gate is judged at the start, however long the network or a fresh token takes.
     let started_at = Local::now();

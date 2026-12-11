@@ -1,27 +1,42 @@
-//! What can go wrong in a service. Messages never carry a token or a response body.
+use std::io;
 
-/// A service failure.
+// Messages never carry a token or a response body: they end up in logs.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AppError {
-    /// `session.json` is missing or holds no access token for the tenant: sign in again.
     #[error("no access token for the tenant in session.json")]
     NoAccessToken,
-    /// 401: Keka rejected the token.
+    #[error("no usable session for the tenant in session.json")]
+    NoSession,
+    #[error("Keka refused the refresh token: sign in to Keka again")]
+    NeedsSignIn,
+    // Refreshing without the lock could rotate the token twice and revoke the sign-in.
+    #[error("session.lock stayed busy; the token was not refreshed")]
+    SessionLockBusy,
+    // The refresh already spent the old token, so a retry would only resend it.
+    #[error("could not save the refreshed session.json ({0}): sign in to Keka again")]
+    SaveSession(io::ErrorKind),
     #[error("Keka rejected the access token (401)")]
     Unauthorized,
-    /// 403: the gateway in front of Keka, or a tenant policy, refused the request.
+    // The gateway in front of Keka, or a tenant policy.
     #[error("Keka refused the request (403)")]
     Forbidden,
-    /// 429: too many requests.
     #[error("Keka is rate limiting (429)")]
     RateLimited,
-    /// Keka accepted no connection for 2 minutes (1.0.24's `wait_for_network`).
     #[error("no network connection after 2 minutes")]
     NoNetwork,
-    /// A 5xx, a timeout or no connection: worth retrying.
     #[error("Keka is unreachable: {0}")]
     Unavailable(String),
-    /// Any other status, or a body that isn't the shape 2.0 knows: Keka's API changed.
     #[error("unexpected response: {0}")]
     UnexpectedShape(String),
+}
+
+impl AppError {
+    // 1.0.24's contract: 2 when the user must sign in again, 1 when another run may succeed.
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::NoAccessToken | Self::NoSession | Self::NeedsSignIn | Self::SaveSession(_) => 2,
+            _ => 1,
+        }
+    }
 }

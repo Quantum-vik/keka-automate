@@ -1,6 +1,3 @@
-//! The shadow run: what 2.0 would decide for a scheduled punch, read from Keka without punching,
-//! so it can be compared with 1.0.24's real outcome.
-
 use chrono::{DateTime, Local, NaiveDateTime};
 use keka_domain::attendance::{TodayState, find_day};
 use keka_domain::punch::{PunchAction, PunchGates, PunchOutcome, decide_scheduled_punch};
@@ -9,49 +6,33 @@ use serde::Serialize;
 use crate::AppError;
 use crate::ports::KekaApi;
 
-/// What 2.0 would do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShadowDecision {
-    /// Punch.
     Punch,
-    /// Skip; the line's `reason` says why.
     Skip,
-    /// Keka was unreachable or answered oddly: try again later.
     Retry,
-    /// No stored session: the user must sign in (1.0.24 exits 2).
     NeedsUser,
-    /// Keka rejected the token and no fresh one arrived in time.
     Unreadable,
 }
 
-/// One `shadow.jsonl` line. Holds no token and no response body.
+// Holds no token and no response body: it is written to a log.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShadowRecord {
-    /// When the run started, unix ms; every gate is judged at this time.
+    // Every gate is judged at this time.
     pub ts_ms: i64,
-    /// The scheduled punch.
     pub action: PunchAction,
-    /// What 2.0 would do.
     pub decision: ShadowDecision,
-    /// Why it skips.
     pub reason: Option<String>,
-    /// The window gate passed more than 2 minutes late.
     pub is_catch_up: bool,
-    /// Keka's state as of the start, if it could be read.
     pub keka_state: Option<TodayState>,
-    /// Today's `dayType`, if it could be read.
     pub day_type: Option<i64>,
-    /// Keka's `getcurrentdate`, if it could be read.
     pub keka_now: Option<String>,
-    /// When the stored access token expires, unix ms.
     pub expires_at_ms: Option<i64>,
-    /// Why Keka couldn't be read.
     pub error: Option<String>,
 }
 
-/// Reads Keka (even when a local gate already skips, so every line records Keka's state) and
-/// decides `action` as 1.0.24's scheduled run would at `started_at`. Never writes anything.
+// Reads Keka even when a local gate already skips, so every line records Keka's state.
 pub async fn record_scheduled_punch(
     keka: &impl KekaApi,
     action: PunchAction,
@@ -97,7 +78,6 @@ struct KekaToday {
     day_type: Option<i64>,
 }
 
-/// Today's row picked by Keka's own date, its state judged as of `as_of`.
 async fn read_keka_today(keka: &impl KekaApi, as_of: NaiveDateTime) -> Result<KekaToday, AppError> {
     let now = keka.current_date().await?;
     let rows = keka.summary().await?;
@@ -146,7 +126,6 @@ mod tests {
         }
     }
 
-    /// Fri 11 Dec 2026, 11:30 local: a late clock-in run on an 11:00–20:00 day.
     fn started_at() -> DateTime<Local> {
         Local.with_ymd_and_hms(2026, 12, 11, 11, 30, 0).unwrap()
     }

@@ -1,9 +1,7 @@
-//! This machine's id, read from the same OS source as 1.0.24's `license._raw_machine_id`, so it
-//! hashes to the same [`MachineId`] and machine-locked keys keep working.
+// The same sources as 1.0.24's `license._raw_machine_id`, or sold machine-locked keys stop working.
 
 use keka_domain::license::MachineId;
 
-/// This machine's fingerprint; `None` when the OS id can't be read.
 #[must_use]
 pub fn read_machine_id() -> Option<MachineId> {
     MachineId::from_raw_os_id(&read_raw_machine_id().unwrap_or_default())
@@ -18,7 +16,6 @@ fn read_raw_machine_id() -> Option<String> {
     ])
 }
 
-// ponytail: no 10 s timeout as in 1.0.24; add one if `ioreg` is ever seen to hang.
 #[cfg(target_os = "macos")]
 fn read_raw_machine_id() -> Option<String> {
     let output = std::process::Command::new("ioreg")
@@ -36,7 +33,6 @@ fn read_raw_machine_id() -> Option<String> {
         .ok()
 }
 
-/// The trimmed text of the first id file that exists and isn't blank.
 #[cfg(any(not(any(target_os = "macos", windows)), test))]
 fn read_first_id_file(paths: &[&std::path::Path]) -> Option<String> {
     paths.iter().find_map(|path| {
@@ -45,7 +41,6 @@ fn read_first_id_file(paths: &[&std::path::Path]) -> Option<String> {
     })
 }
 
-/// The last quoted value on `ioreg`'s first `IOPlatformUUID` line.
 #[cfg(any(target_os = "macos", test))]
 fn parse_ioreg_platform_uuid(ioreg_output: &str) -> Option<String> {
     let line = ioreg_output

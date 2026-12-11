@@ -1,5 +1,3 @@
-//! `timeoff.json`: the days auto-punch skips, a JSON list of `{date, kind, note}`.
-
 use std::path::Path;
 use std::{fs, io};
 
@@ -10,9 +8,8 @@ use super::atomic::write_file_atomically;
 
 const TIME_OFF_FILE: &str = "timeoff.json";
 
-/// The saved days off, by date. Never fails: entries without a valid date are skipped, and a
-/// missing or corrupt file has none, so it can never wrongly block a punch. Each field is read on
-/// its own, so a hand-edited `"kind": "Holiday"` or `"note": null` keeps the rest of its entry.
+// Never fails, so a corrupt file can't block a punch; each field is read on its own, so a
+// hand-edited entry keeps the rest.
 #[must_use]
 pub fn read_time_off(data_dir: &Path) -> Vec<TimeOff> {
     let Ok(contents) = fs::read(data_dir.join(TIME_OFF_FILE)) else {
@@ -41,11 +38,6 @@ pub fn read_time_off(data_dir: &Path) -> Vec<TimeOff> {
     entries
 }
 
-/// Cleans `entries` by 1.0.24's rules ([`clean_time_off_entries`]) and saves them; returns what
-/// was saved.
-///
-/// # Errors
-/// The write failed.
 pub fn write_time_off(data_dir: &Path, entries: Vec<TimeOff>) -> io::Result<Vec<TimeOff>> {
     let entries = clean_time_off_entries(entries);
     write_file_atomically(

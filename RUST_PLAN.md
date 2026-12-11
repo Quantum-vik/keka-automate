@@ -217,14 +217,13 @@ ui/
 | Types        | Newtypes `AccessToken`, `MachineId`, `ClockTime`, `TenantUrl`; enums instead of `bool` args (`PunchAction`)                    | C-NEWTYPE, C-CUSTOM-TYPE         |
 | Errors       | One `thiserror` enum per crate, `Error + Send + Sync`; `anyhow` only in the binary; no `unwrap` / `expect` outside tests        | C-GOOD-ERR                       |
 | Traits       | `Debug` on every public type; tokens get a redacted hand-written `Debug`; serde only on stored or sent types                  | C-COMMON-TRAITS, C-DEBUG, C-SERDE |
-| Docs         | Crate docs in each `lib.rs`; `# Errors` / `# Panics` on public functions                                                       | C-CRATE-DOC, C-FAILURE           |
+| Comments     | **No redundant or directional comments.** No comment that restates the code, points to a phase or later work, or is a to-do / `ponytail:` note. A comment only says *why*, where the code alone would mislead someone debugging it (a Keka or 1.0.24 quirk, a security reason). Crate docs: one short paragraph in each `lib.rs`; no doc comment is required on other items | Team rule; C-CRATE-DOC |
 | CI gate      | `CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features`, `cargo fmt --all --check`, `cargo test --workspace`    | Clippy book (Cargo 1.97+)        |
 
 ```toml
 # Cargo.toml (workspace root); every crate sets `lints.workspace = true`
 [workspace.lints.rust]
 unsafe_code = "forbid"
-missing_docs = "warn"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }   # opt-in group, below the individual picks
@@ -234,6 +233,8 @@ print_stdout = "deny"    # the CLI's output uses #[allow(..., reason = "CLI outp
 dbg_macro = "deny"
 todo = "deny"
 mod_module_files = "deny" # bans mod.rs
+missing_errors_doc = "allow"  # no forced boilerplate docs (Comments rule)
+missing_panics_doc = "allow"
 min_ident_chars = "deny"  # no one-letter names except i, j, x, y
 many_single_char_names = "deny"
 ```
@@ -478,7 +479,8 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 | Risk                                                         | Mitigation                                                                                                                                                  |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Keka changes the private API                                 | Typed "unexpected shape" error, which falls back to a browser sign-in-and-read for state. The shadow log flags drift. A doctor check runs against `summary` |
-| Refresh token dies while nobody is at the machine (vacation, revoked) | Every punch refreshes, so it is never idle longer than a weekend. When it does die: notification, exit 2, one sign-in from the window. The shadow run measures the real lifetime; decision 5 adds the password fallback if needed |
+| Refresh token dies while nobody is at the machine (vacation, revoked) | A run refreshes when 10 min or less are left on the 24 h access token, so on working days the refresh token is used about daily and is idle at most over a weekend or holiday. When it does die: notification, exit 2, one sign-in from the window. The shadow run measures the real lifetime; decision 5 adds the password fallback if needed |
+| 1.0.24's window lets Keka's page rotate the refresh token without saving it (its status check loads the page and never writes `session.json`), so the file holds a used token | Alpha week: quit the 1.0.24 app and turn off its autostart (its status check loads the page every 15 min), make sure the `keka-punch-*` schedules run the 2.0 binary, and never run `keka_setup.py`. In code: any 400/401 from `/connect/token`, an unparseable 200, or a failed save after a refresh maps to `NeedsSignIn` (exit 2, one sign-in), never to a retry loop |
 | Refresh token rotation conflicts with 1.0.x or two processes | One writer under `session.lock`. The shadow mode never refreshes                                                                                            |
 | Rune is pre-release and pinned                               | One SHA, bumped deliberately with `rune check`. only `auto-keka` depends on it, so the punch path is unaffected by UI breakage                            |
 | `machine_id` drift breaks sold keys                          | Per-OS fixture tests in CI. Cutover requires a real machine-locked key to verify                                                                            |
@@ -491,7 +493,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 1 — Scaffold and fixtures (done locally; CI on 3 OSes pending the push)
 - [ ] Phase 2 — Data layer and license (done locally; Windows/macOS lock and machine-id checks run in CI after the push)
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
-- [ ] Phase 4 — Auth
+- [ ] Phase 4 — Auth (code done locally; real refresh check run 11 Dec)
 - [ ] Phase 5 — Browser sign-in
 - [ ] Phase 6 — Punch engine
 - [ ] Phase 7 — CLI, watchdog, schedules

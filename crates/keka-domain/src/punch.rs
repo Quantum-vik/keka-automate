@@ -1,6 +1,3 @@
-//! Whether a scheduled punch goes ahead: 1.0.24's `run_punch` gates, in its order, then Keka's
-//! own state as the double-punch guard.
-
 use std::fmt;
 
 use chrono::{Datelike as _, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
@@ -9,32 +6,25 @@ use serde::Serialize;
 use crate::attendance::TodayState;
 use crate::time_off::{TimeOff, TimeOffKind};
 
-/// A punch later than this after its due time is a catch-up (`run_punch`'s 2 minutes).
+// 1.0.24's `run_punch` calls a run this late a catch-up.
 const CATCH_UP_AFTER: TimeDelta = TimeDelta::minutes(2);
 
-/// Clock in or clock out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PunchAction {
-    /// Clock in.
     In,
-    /// Clock out.
     Out,
 }
 
-/// The workday from `KEKA_IN_TIME` / `KEKA_OUT_TIME`. `None` marks a value that parses but is
-/// not a clock time (`25:00`): 1.0.24 then lets every scheduled punch through.
+// A `None` time parsed but isn't a clock time (`25:00`); 1.0.24 then lets every punch through.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkSchedule {
-    /// When the clock-in is due.
     pub in_time: Option<NaiveTime>,
-    /// When the clock-out is due.
     pub out_time: Option<NaiveTime>,
 }
 
 impl WorkSchedule {
-    /// Reads the two settings like 1.0.24's `_parse_hhmm`: a missing or unparsable value (not
-    /// exactly `H:M` in integers) means the default, 09:00 in and 18:00 out.
+    // Like 1.0.24's `_parse_hhmm`: anything but integer `H:M` means 09:00 in, 18:00 out.
     #[must_use]
     pub fn from_settings(in_setting: Option<&str>, out_setting: Option<&str>) -> Self {
         Self {
@@ -53,35 +43,22 @@ fn read_clock_setting(setting: Option<&str>, default: (i64, i64)) -> Option<Naiv
     NaiveTime::from_hms_opt(u32::try_from(hour).ok()?, u32::try_from(minute).ok()?, 0)
 }
 
-/// What the gates read from this machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PunchGates {
-    /// The workday.
     pub schedule: WorkSchedule,
-    /// `paused.flag` exists.
     pub is_paused: bool,
-    /// The saved days off.
     pub time_off: Vec<TimeOff>,
 }
 
-/// Why a scheduled punch doesn't go ahead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkipReason {
-    /// Automation is paused.
     Paused,
-    /// Today is a saved day off.
     TimeOff(TimeOffKind),
-    /// Saturday or Sunday.
     Weekend,
-    /// A clock-in before the in time: an earlier day's, fired late.
     BeforeInTime(NaiveTime),
-    /// A clock-in at or after the out time.
     WorkdayEnded(NaiveTime),
-    /// A clock-out before the out time: an earlier day's, fired late.
     BeforeOutTime(NaiveTime),
-    /// Keka shows the user clocked in already.
     AlreadyClockedIn,
-    /// Keka shows nothing to clock out of.
     NotClockedIn,
 }
 
@@ -122,30 +99,21 @@ impl fmt::Display for SkipReason {
     }
 }
 
-/// What a scheduled run does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PunchOutcome {
-    /// Punch now.
     Punch,
-    /// Don't punch.
     Skip(SkipReason),
-    /// The local gates passed but Keka's state couldn't be read.
     KekaStateUnknown,
 }
 
-/// The outcome for one scheduled run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PunchDecision {
-    /// What the run does.
     pub outcome: PunchOutcome,
-    /// The window gate passed more than 2 minutes after the due time. 1.0.24 notes the catch-up
-    /// before it checks Keka, so a skip on Keka's state keeps the flag.
+    // 1.0.24 notes the catch-up before it checks Keka, so a skip on Keka's state keeps the flag.
     pub is_catch_up: bool,
 }
 
-/// 1.0.24's gates for a scheduled punch, in its order: paused, time off, the scheduled window,
-/// then Keka's state (`None` when it couldn't be read). `started_at` is this machine's local
-/// time when the run started.
+// 1.0.24's gate order: paused, time off, the scheduled window, then Keka's state.
 #[must_use]
 pub fn decide_scheduled_punch(
     action: PunchAction,
@@ -189,9 +157,7 @@ pub fn decide_scheduled_punch(
     }
 }
 
-/// `scheduled_punch_window`: Mon–Fri, a clock-in from the in time until the out time, a
-/// clock-out from the out time until midnight. An overnight schedule or one that isn't a clock
-/// time is let through, on any day.
+// 1.0.24's `scheduled_punch_window`; an overnight or unparsable schedule lets every punch through.
 fn check_scheduled_window(
     action: PunchAction,
     now: NaiveDateTime,
@@ -219,7 +185,6 @@ fn check_scheduled_window(
 mod tests {
     use super::*;
 
-    /// Fri 11 Dec 2026 at `hours_minutes`.
     fn friday_at(hours_minutes: &str) -> NaiveDateTime {
         NaiveDateTime::parse_from_str(&format!("2026-12-11 {hours_minutes}"), "%Y-%m-%d %H:%M")
             .unwrap()

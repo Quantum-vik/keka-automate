@@ -1,4 +1,3 @@
-//! The data files against the golden fixtures (`fixtures/samples`, generated from 1.0.24).
 #![allow(clippy::unwrap_used, reason = "test helpers")]
 
 use std::fs;
@@ -7,11 +6,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use keka_app::ports::SessionRepo as _;
 use keka_domain::history::{HistoryEntry, HistoryKind};
+use keka_domain::session::{AccessToken, IdToken, RefreshToken, TokenSet};
 use keka_domain::time_off::{TimeOff, TimeOffKind};
 use keka_infra::store::env_file::{self, EnvFile};
 use keka_infra::store::lock::SessionLock;
-use keka_infra::store::session_file::{self, StorageState};
+use keka_infra::store::session_file::{self, StorageState, TenantSession};
 use keka_infra::store::{self, history_file, time_off_file};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -305,7 +306,6 @@ else:
                       "lock_free": ns["_acquire_session_lock"](timeout=0) is not None}))
 "#;
 
-/// The first of `python3` / `python` on PATH that runs.
 fn find_python() -> Option<&'static str> {
     ["python3", "python"].into_iter().find(|name| {
         Command::new(name)
@@ -315,23 +315,31 @@ fn find_python() -> Option<&'static str> {
     })
 }
 
-/// Rust writes the files, then 1.0.24's own parse functions read them, and the two lock each
-/// other out (`flock` on unix, `msvcrt.locking` against `LockFileEx` on Windows).
+fn python_command(python: &str, mode: &str, data_dir: &Path) -> Command {
+    let mut command = Command::new(python);
+    command
+        .args(["-c", PYTHON_SCRIPT])
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .arg(data_dir)
+        .arg(mode);
+    command
+}
+
+fn read_with_python(python: &str, data_dir: &Path) -> Value {
+    let output = python_command(python, "read", data_dir).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
 #[test]
 fn python_reads_rust_written_files_and_shares_the_session_lock() {
     let Some(python) = find_python() else {
         eprintln!("SKIPPED: no python3 or python on PATH for the 1.0.24 interop check");
         return;
-    };
-    let repo_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let python_command = |mode: &str, data_dir: &Path| {
-        let mut command = Command::new(python);
-        command
-            .args(["-c", PYTHON_SCRIPT])
-            .arg(&repo_dir)
-            .arg(data_dir)
-            .arg(mode);
-        command
     };
 
     let data_dir_guard = TempDir::new().unwrap();
@@ -351,14 +359,8 @@ fn python_reads_rust_written_files_and_shares_the_session_lock() {
     time_off_file::write_time_off(data_dir, time_off_file::read_time_off(data_dir)).unwrap();
 
     let held_lock = SessionLock::acquire(data_dir, Duration::ZERO).unwrap();
-    let output = python_command("read", data_dir).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let python_view = read_with_python(python, data_dir);
     drop(held_lock);
-    let python_view: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         python_view["env"],
         read_json(&sample_path("bom-quoted.expected.json"))
@@ -378,7 +380,7 @@ fn python_reads_rust_written_files_and_shares_the_session_lock() {
         "Python took session.lock while Rust held it"
     );
 
-    let mut python_holder = python_command("hold", data_dir)
+    let mut python_holder = python_command(python, "hold", data_dir)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -396,4 +398,40 @@ fn python_reads_rust_written_files_and_shares_the_session_lock() {
     drop(python_holder.stdin.take());
     assert!(python_holder.wait().unwrap().success());
     assert!(SessionLock::acquire(data_dir, Duration::from_secs(5)).is_some());
+}
+
+#[test]
+fn python_reads_the_session_rust_wrote_after_a_refresh() {
+    let Some(python) = find_python() else {
+        eprintln!("SKIPPED: no python3 or python on PATH for the 1.0.24 interop check");
+        return;
+    };
+    let data_dir = TempDir::new().unwrap();
+    fs::copy(
+        sample_path("session.json"),
+        data_dir.path().join("session.json"),
+    )
+    .unwrap();
+    // JWT-shaped tokens whose `exp` is 2100-01-01.
+    let refreshed = TokenSet {
+        access_token: AccessToken::new("e30.eyJleHAiOjQxMDI0NDQ4MDB9.new-access".to_owned()),
+        refresh_token: Some(RefreshToken::new("rotated-refresh-token".to_owned())),
+        id_token: Some(IdToken::new(
+            "e30.eyJleHAiOjQxMDI0NDQ4MDB9.new-id".to_owned(),
+        )),
+        expires_at_ms: 4_102_444_800_000,
+    };
+    let lock = SessionLock::acquire(data_dir.path(), Duration::ZERO).unwrap();
+    TenantSession::new(data_dir.path(), "https://example.keka.com")
+        .write_tokens(&lock, &refreshed, 4_102_358_400_000)
+        .unwrap();
+    drop(lock);
+    let health = &read_with_python(python, data_dir.path())["health"];
+    assert_eq!(health["token_exp"], 4_102_444_800_i64);
+    assert_eq!(health["token_valid"], true);
+    assert_eq!(
+        health["identity_exp"],
+        json!(1_796_931_000.123_456),
+        "cookies kept"
+    );
 }

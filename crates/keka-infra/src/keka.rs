@@ -1,7 +1,6 @@
-//! Keka's attendance API over HTTPS, authorised with the access token the signed-in browser
-//! session stored.
-
 mod client;
 mod dto;
+mod token;
 
 pub use client::KekaClient;
+pub use token::{KEKA_TOKEN_URL, TokenClient};

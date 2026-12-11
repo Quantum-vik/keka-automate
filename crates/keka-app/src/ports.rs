@@ -1,22 +1,38 @@
-//! What the services need from the outside world; `keka-infra` implements these, tests fake them.
-
 use std::future::Future;
 
 use chrono::NaiveDateTime;
 use keka_domain::attendance::{CaptureScheme, DaySummary};
+use keka_domain::session::{RefreshToken, TokenSet};
 
 use crate::AppError;
 
-/// Keka's attendance API, read-only.
 pub trait KekaApi {
-    /// `GET summary`: one row per day of the current period.
     fn summary(&self) -> impl Future<Output = Result<Vec<DaySummary>, AppError>> + Send;
-    /// `GET getcurrentdate`: Keka's local date and time, no zone.
+    // Keka's local date and time, without a zone.
     fn current_date(&self) -> impl Future<Output = Result<NaiveDateTime, AppError>> + Send;
-    /// `GET attendancecapturescheme`: whether web clock-in is allowed.
     fn capture_scheme(&self) -> impl Future<Output = Result<CaptureScheme, AppError>> + Send;
-    /// True once Keka accepts a connection; false after 2 minutes without one.
     fn wait_for_network(&self) -> impl Future<Output = bool> + Send;
-    /// When the stored access token expires, unix ms; `None` if unknown.
     fn read_access_token_expiry_ms(&self) -> Option<i64>;
+}
+
+pub trait TokenEndpoint {
+    // `expires_at_ms` counts from `now_ms`, so it and the stored-at keys share one clock reading.
+    fn refresh(
+        &self,
+        refresh_token: &RefreshToken,
+        now_ms: i64,
+    ) -> impl Future<Output = Result<TokenSet, AppError>> + Send;
+}
+
+pub trait SessionRepo {
+    // Holding it is the only way to call `write_tokens`; dropping it releases `session.lock`.
+    type Lock: Send + 'static;
+    fn acquire_session_lock(&self) -> impl Future<Output = Option<Self::Lock>> + Send;
+    fn read_tokens(&self) -> Result<TokenSet, AppError>;
+    fn write_tokens(
+        &self,
+        lock: &Self::Lock,
+        tokens: &TokenSet,
+        stored_at_ms: i64,
+    ) -> Result<(), AppError>;
 }

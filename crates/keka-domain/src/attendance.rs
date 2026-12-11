@@ -1,62 +1,46 @@
-//! Keka's attendance summary, one row per day, and the clocked-in rule read from it.
-
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-/// `punchStatus` of a clock-in entry (a clock-out is 1).
 const PUNCH_STATUS_IN: i64 = 0;
 
-/// One day's row of `GET summary`, only the fields 2.0 reads. Every field may be null, so one
-/// odd row never makes the whole summary unreadable.
+// Every field may be null, so one odd row never makes the whole summary unreadable.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DaySummary {
-    /// The day, as Keka sends it (`YYYY-MM-DDT00:00:00Z`, the date in Keka's local time).
+    // `YYYY-MM-DDT00:00:00Z`, but the date is Keka's local one.
     pub attendance_date: Option<String>,
-    /// 0 on a working day, 2 on a weekly off.
+    // 0 on a working day, 2 on a weekly off.
     pub day_type: Option<i64>,
-    /// Every punch of the day, deleted ones included.
     pub time_entries: Option<Vec<TimeEntry>>,
 }
 
-/// One punch in a day's row.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimeEntry {
-    /// When it was punched, Keka's local time with no zone (`YYYY-MM-DDTHH:MM:SS`).
+    // Keka's local time, without a zone.
     pub timestamp: Option<String>,
-    /// 0 = In, 1 = Out.
+    // 0 = In, 1 = Out.
     pub punch_status: Option<i64>,
-    /// Removed by the user or an admin; doesn't count.
     pub is_deleted: Option<bool>,
 }
 
-/// Where the user stands in Keka today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TodayState {
-    /// The last punch today is a clock-in.
     ClockedIn,
-    /// The last punch today is a clock-out.
     ClockedOut,
-    /// No punch today.
     NotStarted,
 }
 
-/// `GET attendancecapturescheme`: whether this tenant allows web clock-in, and how.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureScheme {
-    /// Web clock-in is allowed at all.
     pub manual_web_clockin_enabled: bool,
-    /// Web clock-in must send a location.
     pub require_location_for_web_clock_in: bool,
-    /// Web clock-in only works from allowed IP addresses.
     pub ip_restricted_for_manual_clockin: bool,
 }
 
 impl DaySummary {
-    /// The row's calendar day; `None` if `attendanceDate` doesn't start with `YYYY-MM-DD`.
     #[must_use]
     pub fn date(&self) -> Option<NaiveDate> {
         let attendance_date = self.attendance_date.as_deref()?;
@@ -65,10 +49,7 @@ impl DaySummary {
             .map(|(date, _)| date)
     }
 
-    /// The state as of `as_of` (Keka's local time): clocked in when the latest entry stamped at
-    /// or before it, deleted ones aside, is a clock-in. Later entries are ignored, so a punch
-    /// landing while this run waited doesn't count. `None` if an entry that counts has no
-    /// readable time or status.
+    // Entries after `as_of` are ignored: a punch landing while this run waited doesn't count.
     #[must_use]
     pub fn today_state(&self, as_of: NaiveDateTime) -> Option<TodayState> {
         let punches = self
@@ -93,7 +74,7 @@ impl DaySummary {
     }
 }
 
-/// The row for `date` (Keka's own `getcurrentdate`, not this machine's).
+// Keka's own date (`getcurrentdate`), not this machine's.
 #[must_use]
 pub fn find_day(rows: &[DaySummary], date: NaiveDate) -> Option<&DaySummary> {
     rows.iter().find(|row| row.date() == Some(date))
@@ -116,7 +97,6 @@ mod tests {
         date_time.parse().unwrap()
     }
 
-    /// The fixture row for `date`, judged at `as_of_time` that day.
     fn state_on(date: &str, as_of_time: &str) -> Option<TodayState> {
         let rows = read_rows();
         let row = find_day(&rows, date.parse().unwrap()).unwrap();

@@ -1,4 +1,3 @@
-//! The Keka client against a fake Keka (`wiremock`) and the synthetic shapes in `fixtures/keka`.
 #![allow(clippy::unwrap_used, reason = "test helpers")]
 
 use std::fs;
@@ -21,7 +20,6 @@ fn read_fixture(name: &str) -> serde_json::Value {
     serde_json::from_slice(&fs::read(fixture).unwrap()).unwrap()
 }
 
-/// A data folder whose `session.json` holds a JSON-quoted access token for `tenant_origin`.
 fn signed_in_data_dir(tenant_origin: &str) -> TempDir {
     let data_dir = TempDir::new().unwrap();
     let session = json!({

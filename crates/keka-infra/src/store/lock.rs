@@ -1,8 +1,5 @@
-//! `session.lock`: one writer of `session.json` at a time, across processes and across 1.0.24.
-//!
-//! [`File::try_lock`] is `flock(LOCK_EX | LOCK_NB)` on unix, the same lock as 1.0.24's
-//! `fcntl.flock`. On Windows it is `LockFileEx` over the whole file, which overlaps the byte 0
-//! that 1.0.24's `msvcrt.locking(fd, LK_NBLCK, 1)` locks, so each side excludes the other.
+// `File::try_lock` is `flock` on unix, like 1.0.24's `fcntl.flock`; on Windows, `LockFileEx` over
+// the whole file overlaps the byte 1.0.24's `msvcrt.locking` locks.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::Path;
@@ -11,16 +8,14 @@ use std::time::{Duration, Instant};
 
 const LOCK_RETRY_INTERVAL: Duration = Duration::from_millis(1500);
 
-/// A held `session.lock`, released when dropped.
 #[derive(Debug)]
 pub struct SessionLock {
     lock_file: File,
 }
 
 impl SessionLock {
-    /// Takes the lock, retrying every 1.5 s while another process holds it, for up to `timeout`.
-    /// `None` if it stayed busy or can't be taken at all: like 1.0.24 the caller then goes on
-    /// without it, because a punch must never be skipped over a lock.
+    // `None` when busy past `timeout`. Like 1.0.24, a punch then goes on without it; a token
+    // refresh never does.
     #[must_use]
     pub fn acquire(data_dir: &Path, timeout: Duration) -> Option<Self> {
         fs::create_dir_all(data_dir).ok()?;
@@ -37,8 +32,7 @@ impl SessionLock {
             match lock_file.try_lock() {
                 Ok(()) => return Some(Self { lock_file }),
                 Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    // ponytail: blocking sleep; async callers must wrap `acquire` in
-                    // `spawn_blocking`.
+                    // Blocks the thread: async callers run `acquire` in `spawn_blocking`.
                     thread::sleep(LOCK_RETRY_INTERVAL);
                 }
                 Err(_) => return None,

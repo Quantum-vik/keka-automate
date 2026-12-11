@@ -1,6 +1,3 @@
-//! Offline license keys and the machine fingerprint, compatible with 1.0.24's `license.py`: a key
-//! is `b64url(payload).b64url(signature)`, Ed25519 over the JSON payload `{n, e, x, p, m}`.
-
 use std::fmt::{self, Write as _};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -10,18 +7,16 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-/// The seller's public key: `PUBLIC_KEY_HEX` in 1.0.24's `license.py`.
+// Must equal `PUBLIC_KEY_HEX` in 1.0.24's `license.py`.
 pub const PUBLIC_KEY: [u8; 32] = [
     0x92, 0x27, 0x36, 0x71, 0xbf, 0x7a, 0x92, 0x62, 0x18, 0x59, 0x17, 0x07, 0xc9, 0xce, 0xe6, 0x31,
     0x6e, 0xcc, 0x19, 0x70, 0xa5, 0x2e, 0xfb, 0x1c, 0xd5, 0x95, 0xf0, 0x70, 0x04, 0x65, 0xe7, 0xcf,
 ];
 
-/// A machine fingerprint: the first 16 hex characters of `sha256(raw OS id)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineId(String);
 
 impl MachineId {
-    /// Hashes a raw OS id; `None` for an empty one (the id is unreadable).
     #[must_use]
     pub fn from_raw_os_id(raw_os_id: &str) -> Option<Self> {
         if raw_os_id.is_empty() {
@@ -34,7 +29,6 @@ impl MachineId {
         Some(Self(hex))
     }
 
-    /// The 16 hex characters.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -47,29 +41,21 @@ impl fmt::Display for MachineId {
     }
 }
 
-/// A key's signed claims.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct LicenseClaims {
-    /// `n`: the buyer's name.
     #[serde(rename = "n", default)]
     pub name: String,
-    /// `e`: the buyer's email.
     #[serde(rename = "e", default)]
     pub email: String,
-    /// `x`: expiry in unix seconds; 0 for a perpetual key.
     #[serde(rename = "x", default)]
     pub expires_at_secs: u64,
-    /// `p`: the plan.
     #[serde(rename = "p", default)]
     pub plan: String,
-    /// `m`: the machine the key is bound to; empty for any machine.
     #[serde(rename = "m", default)]
     pub bound_machine_id: String,
 }
 
-/// The claims if `public_key` signed `license_key` (URL-safe base64, padded or not), it hasn't
-/// expired at `now`, and it is unbound or bound to `machine_id`. A bound key fails closed when
-/// `machine_id` is `None`.
+// A machine-bound key fails closed when the machine id is unknown.
 #[must_use]
 pub fn verify_license_key(
     license_key: &str,

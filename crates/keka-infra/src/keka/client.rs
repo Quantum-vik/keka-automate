@@ -1,8 +1,3 @@
-//! The [`KekaApi`] adapter. It sends what Keka's own page sends: a Chrome `User-Agent` (the
-//! gateway in front of Keka answers 403 to anything else), the tenant's `Origin` and `Referer`,
-//! and the Bearer token. It only reads: it never refreshes a token and never writes
-//! `session.json`.
-
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,50 +25,26 @@ const NETWORK_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 const TOKEN_WAIT: Duration = Duration::from_mins(45);
 const TOKEN_REREAD_INTERVAL: Duration = Duration::from_mins(1);
 
-/// A read-only client for one tenant. Holds no token: it reads one per request.
+// Read-only: it never refreshes a token and never writes `session.json`.
 #[derive(Debug)]
 pub struct KekaClient {
     http: Client,
     tenant_origin: String,
     tenant_address: String,
     data_dir: PathBuf,
-    /// When this run stops waiting for a fresh token after a 401.
     token_wait_deadline: Instant,
 }
 
 impl KekaClient {
-    /// A client for `tenant_url` (`KEKA_BASE_URL`) that reads its token from `data_dir`'s
-    /// `session.json` on every request.
-    ///
-    /// # Errors
-    /// `tenant_url` isn't an http(s) URL with a host (`InvalidInput`), or TLS can't start.
     pub fn new(tenant_url: &str, data_dir: &Path) -> io::Result<Self> {
-        let invalid_url =
-            || io::Error::new(io::ErrorKind::InvalidInput, "KEKA_BASE_URL is not a URL");
-        let tenant_url = Url::parse(tenant_url).map_err(|_| invalid_url())?;
-        let host = tenant_url.host_str().ok_or_else(invalid_url)?;
-        let port = tenant_url.port_or_known_default().ok_or_else(invalid_url)?;
+        let tenant_url = Url::parse(tenant_url).map_err(|_| invalid_tenant_url())?;
+        let host = tenant_url.host_str().ok_or_else(invalid_tenant_url)?;
+        let port = tenant_url
+            .port_or_known_default()
+            .ok_or_else(invalid_tenant_url)?;
         let tenant_origin = tenant_url.origin().ascii_serialization();
-        let mut headers = HeaderMap::new();
-        let header_value = |text: &str| HeaderValue::from_str(text).map_err(|_| invalid_url());
-        headers.insert(ORIGIN, header_value(&tenant_origin)?);
-        headers.insert(REFERER, header_value(&format!("{tenant_origin}/"))?);
-        // Fails only when a provider is already installed, which is just as good.
-        #[allow(
-            deprecated,
-            reason = "ring has no post-quantum key exchange; Keka doesn't need it"
-        )]
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let http = Client::builder()
-            .user_agent(CHROME_USER_AGENT)
-            .default_headers(headers)
-            .timeout(REQUEST_TIMEOUT)
-            // A redirect means the session went to the sign-in page: report it, don't follow it.
-            .redirect(redirect::Policy::none())
-            .build()
-            .map_err(io::Error::other)?;
         Ok(Self {
-            http,
+            http: build_http_client(&tenant_origin)?,
             tenant_address: format!("{host}:{port}"),
             tenant_origin,
             data_dir: data_dir.to_owned(),
@@ -81,19 +52,16 @@ impl KekaClient {
         })
     }
 
-    /// A tenant-origin localStorage value from `session.json`, read without the lock: this
-    /// client only reads, and 1.0.24 replaces the file atomically.
+    #[must_use]
+    pub fn tenant_origin(&self) -> &str {
+        &self.tenant_origin
+    }
+
+    // No lock: this client only reads, and 1.0.24 replaces the file atomically.
     fn read_tenant_storage_item(&self, name: &str) -> Option<String> {
-        let session = read_session(&self.data_dir).ok()?;
-        session
-            .origins
-            .into_iter()
-            .filter(|origin| origin.origin == self.tenant_origin)
-            .flat_map(|origin| origin.local_storage)
-            .find(|item| item.name == name)
-            // Keka's page may store the value JSON-quoted.
-            .map(|item| item.value.trim().trim_matches('"').to_owned())
-            .filter(|value| !value.is_empty())
+        read_session(&self.data_dir)
+            .ok()?
+            .find_local_storage_value(&self.tenant_origin, name)
     }
 
     fn read_access_token(&self) -> Result<AccessToken, AppError> {
@@ -102,8 +70,7 @@ impl KekaClient {
             .ok_or(AppError::NoAccessToken)
     }
 
-    /// After a 401: re-reads `session.json` every minute until 1.0.24 has stored a different
-    /// token, for at most 45 minutes from the client's creation. `None` if none came.
+    // 1.0.24 may store a fresh token meanwhile: re-read every minute, up to 45 min from creation.
     async fn wait_for_new_access_token(&self, rejected: &AccessToken) -> Option<AccessToken> {
         while Instant::now() + TOKEN_REREAD_INTERVAL <= self.token_wait_deadline {
             sleep(TOKEN_REREAD_INTERVAL).await;
@@ -116,7 +83,6 @@ impl KekaClient {
         None
     }
 
-    /// `GET <endpoint>` and its unwrapped `data`, retried with a fresh token after a 401.
     async fn fetch_data<Data: DeserializeOwned>(&self, endpoint: &str) -> Result<Data, AppError> {
         let mut access_token = self.read_access_token()?;
         loop {
@@ -179,8 +145,40 @@ impl KekaClient {
     }
 }
 
-/// A coarse kind only: reqwest's own message carries the URL.
-fn describe_network_error(error: &reqwest::Error) -> AppError {
+// The gateway in front of Keka answers 403 to anything but a browser `User-Agent`.
+pub(super) fn build_http_client(tenant_origin: &str) -> io::Result<Client> {
+    let invalid_origin = |_| invalid_tenant_url();
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        ORIGIN,
+        HeaderValue::from_str(tenant_origin).map_err(invalid_origin)?,
+    );
+    headers.insert(
+        REFERER,
+        HeaderValue::from_str(&format!("{tenant_origin}/")).map_err(invalid_origin)?,
+    );
+    // Fails only when a provider is already installed, which is just as good.
+    #[allow(
+        deprecated,
+        reason = "ring has no post-quantum key exchange; Keka doesn't need it"
+    )]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    Client::builder()
+        .user_agent(CHROME_USER_AGENT)
+        .default_headers(headers)
+        .timeout(REQUEST_TIMEOUT)
+        // A redirect means the session went to the sign-in page: report it, don't follow it.
+        .redirect(redirect::Policy::none())
+        .build()
+        .map_err(io::Error::other)
+}
+
+fn invalid_tenant_url() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, "KEKA_BASE_URL is not a URL")
+}
+
+// A coarse kind only: reqwest's own message carries the URL.
+pub(super) fn describe_network_error(error: &reqwest::Error) -> AppError {
     let kind = if error.is_timeout() {
         "timed out"
     } else if error.is_connect() {
@@ -207,8 +205,7 @@ impl KekaApi for KekaClient {
         self.fetch_data("attendancecapturescheme").await
     }
 
-    /// 1.0.24's `wait_for_network`: tries a TCP connection to the tenant every 5 s for up to
-    /// 2 minutes. A run caught up on wake starts before Wi-Fi is back.
+    // 1.0.24's `wait_for_network`: a run caught up on wake starts before Wi-Fi is back.
     async fn wait_for_network(&self) -> bool {
         let deadline = Instant::now() + NETWORK_WAIT;
         loop {
@@ -226,7 +223,7 @@ impl KekaApi for KekaClient {
         }
     }
 
-    /// localStorage `expires_at`, which Keka's page stores in unix ms.
+    // Keka's page stores it in unix ms.
     fn read_access_token_expiry_ms(&self) -> Option<i64> {
         self.read_tenant_storage_item("expires_at")?.parse().ok()
     }

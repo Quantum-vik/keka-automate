@@ -1,17 +1,10 @@
-//! The one writer every data file goes through: a unique temporary file beside the target,
-//! synced, then renamed over it, so a crash mid-write never leaves a half-written file. The
-//! temporary file is owner-only (0600) on unix and removed if anything fails.
-
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::Path;
 
 use tempfile::NamedTempFile;
 
-/// Replaces `path` with `contents`, creating its folder if needed.
-///
-/// # Errors
-/// Creating the folder, writing the temporary file or the rename failed.
+// Temp file and rename, so a crash never leaves a half-written file; the temp file is 0600.
 pub fn write_file_atomically(path: &Path, contents: &[u8]) -> io::Result<()> {
     let parent_dir = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(parent_dir)?;

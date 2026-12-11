@@ -1,5 +1,3 @@
-//! `.env`: `KEY=VALUE` settings and credentials, read and rewritten the way 1.0.24 does.
-
 use std::fmt::{self, Write as _};
 use std::path::Path;
 use std::{env, fs, io};
@@ -8,17 +6,15 @@ use super::atomic::write_file_atomically;
 
 const ENV_FILE: &str = ".env";
 const ENV_FILE_HEADER: &str = "# Keka credentials + settings. Private — keep chmod 600.";
-/// Keys a non-empty environment variable overrides (1.0.24's `_apply_env`).
+// 1.0.24's `_apply_env`: a non-empty environment variable overrides these.
 const KEYS_WHERE_ENV_WINS: [&str; 3] = ["KEKA_BASE_URL", "KEKA_EMAIL", "KEKA_PASSWORD"];
 
-/// The parsed file, keys in first-seen order. `Debug` shows only the keys: values hold the
-/// password.
+// `Debug` shows only the keys: values hold the password.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct EnvFile(Vec<(String, String)>);
 
 impl EnvFile {
-    /// Parses `KEY=VALUE` lines like 1.0.24: skips blank, `#` and `=`-less lines, trims keys and
-    /// values, strips surrounding quotes; a repeated key replaces the value in place.
+    // Like 1.0.24: skips blank, `#` and `=`-less lines, strips quotes; a repeated key stays put.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         let mut env_file = Self::default();
@@ -36,7 +32,6 @@ impl EnvFile {
         env_file
     }
 
-    /// The file's value for `key`.
     #[must_use]
     pub fn get(&self, key: &str) -> Option<&str> {
         self.0
@@ -45,7 +40,6 @@ impl EnvFile {
             .map(|(_, value)| value.as_str())
     }
 
-    /// Sets `key`, keeping its place if it is already there.
     pub fn set(&mut self, key: &str, value: &str) {
         match self
             .0
@@ -57,8 +51,7 @@ impl EnvFile {
         }
     }
 
-    /// A setting's value: for the base URL, email and password a non-empty environment variable
-    /// wins over the file. An empty value counts as unset, so the caller's default applies.
+    // An empty value counts as unset, so the caller's default applies.
     #[must_use]
     pub fn setting_with_env_override(&self, key: &str) -> Option<String> {
         KEYS_WHERE_ENV_WINS
@@ -73,7 +66,6 @@ impl EnvFile {
             })
     }
 
-    /// The keys and values, in file order.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.0
             .iter()
@@ -88,10 +80,6 @@ impl fmt::Debug for EnvFile {
     }
 }
 
-/// Reads `.env`; a missing file reads as empty.
-///
-/// # Errors
-/// The file exists but can't be read as UTF-8 text.
 pub fn read_env_file(data_dir: &Path) -> io::Result<EnvFile> {
     match fs::read_to_string(data_dir.join(ENV_FILE)) {
         Ok(text) => Ok(EnvFile::parse(&text)),
@@ -100,12 +88,7 @@ pub fn read_env_file(data_dir: &Path) -> io::Result<EnvFile> {
     }
 }
 
-/// 1.0.24's `update_env`: merges `updates` into `.env` (created if missing), keeping the other
-/// keys and their order, and rewrites it with its header line, 0600.
-///
-/// # Errors
-/// A key or value holds a line break (`InvalidInput`: it would inject another key), or reading or
-/// writing the file failed.
+// A line break in a key or value is refused: it would inject another key.
 pub fn update_env_file(data_dir: &Path, updates: &[(&str, &str)]) -> io::Result<()> {
     let has_line_break = |text: &str| text.contains(['\r', '\n']);
     if updates

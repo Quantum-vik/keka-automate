@@ -55,12 +55,31 @@ Verified:
   - The browser stores `access_token`, `expires_at`, `refresh_token` and `id_token` in localStorage.
   - The access token had ~17 h left when read.
 
-Not yet known (Phase 0 spikes):
+Phase 0 results (11 Dec 2026, after the 20:00 clock-out):
 
-- **U1:** the exact `webclockin` request body, and what it returns.
-- **U2:** whether `refresh_token` works from outside the browser, whether it rotates, and how long it lives.
-- **U3:** the rule for "clocked in now". The hypothesis: today's row has a log, and no pair ends at
-  `lastLogOfTheDay`. Check it across in, out, a second in, and a day off.
+- **U2, done.** One `POST https://app.keka.com/connect/token` with form fields `grant_type=refresh_token`,
+  `refresh_token`, `client_id`.
+  - The request needs a browser `User-Agent`. With Python's default User-Agent, the Azure Application Gateway in
+    front answers `403` before Keka sees the request. The adapter sends a Chrome UA and `Origin`/`Referer` of the
+    tenant.
+  - The response is `200` with `access_token`, `refresh_token`, `id_token`, `expires_in: 86400`,
+    `token_type: Bearer` and `scope: openid offline_access kekahr.api hiro.api`.
+  - **The refresh token rotates** on every refresh. Write back `access_token`, `refresh_token`, `id_token`,
+    `expires_at` and `access_token_stored_at` / `id_token_stored_at`, all in epoch ms, under `session.lock`.
+  - The old refresh token is never reused: reuse may revoke the whole token family.
+  - After the rewrite, 1.0.24's page load still signed in, and `summary` returned 200 with the new token.
+  - Still unknown: how long a refresh token lives unused. Phase 4 assumes it is at least a weekend; the shadow log
+    records each refresh.
+- **U3, mostly done.** Each summary row has `timeEntries[]` with `timestamp`, `punchStatus` (**0 = In, 1 = Out**),
+  `manualClockinType` (1 = web), `attendanceLogSource`, `isDeleted`.
+  - Rule: **clocked in ⇔ the last entry of today's row that is not deleted has `punchStatus == 0`.** This replaces the
+    pair hypothesis.
+  - Clocked out (11 Dec): entries `0 @11:55:46`, `1 @20:00:12`, one pair.
+  - Day off (6 Dec, Sat): `dayType: 2`, no entries.
+  - Working day: `dayType: 0`. `getcurrentdate` returns Keka's local time without a zone (`2026-12-11T20:00:41.11`).
+  - Still to check: the clocked-in sample, Mon 14 Dec after 11:00.
+- **U1, open.** `webclockin` very likely posts the same fields a time entry has (`punchStatus`,
+  `manualClockinType: 1`, a `timestamp`), but this is unconfirmed. To capture: the real request at Mon 14 Dec 20:00.
 
 Evidence for the API route: on 11 Dec the scheduled clock-in caught up at 11:35. The session had expired, so the
 page never rendered for 2×120 s, and the punch only landed at 11:55 after a captcha re-login. A refreshed API token
@@ -116,7 +135,7 @@ keka-automate/                       branch rust-rewrite
 │                                    [workspace.lints], [patch.crates-io] for Rune at bf4d064…
 ├── Cargo.lock
 ├── rust-toolchain.toml              channel 1.99.1 (Rune's pin), clippy, rustfmt
-├── rustfmt.toml  clippy.toml        style_edition = "2024"; msrv, unwrap allowed in tests
+├── rustfmt.toml  clippy.toml        style_edition = "2024"; unwrap allowed in tests
 ├── crates/
 │   ├── keka-domain/src/             types and rules; no IO, no async
 │   │   ├── lib.rs  error.rs
@@ -210,7 +229,7 @@ mod_module_files = "deny" # bans mod.rs
 ```
 
 Restriction lints are picked one by one; Clippy warns against enabling the whole group. `clippy.toml` sets
-`msrv = "1.99"`, `allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`.
+`allow-unwrap-in-tests = true`, `allow-expect-in-tests = true`.
 
 ## Phases
 
@@ -237,7 +256,8 @@ while the rest is built.
 - CI runs the gate from Coding standards (`fmt --check`, `clippy` with warnings denied, `test`) on Linux, macOS and
   Windows.
 - `fixtures/`, generated from the Python app:
-  - `machine_id` raw input and output per OS (computed in each OS's CI);
+  - one synthetic `machine_id` derivation vector. No real id is committed: each OS's CI prints its source text and
+    hash, and from Phase 2 CI checks Rust's `--machine-id` against Python's `license.machine_id()` in the same job;
   - license vectors signed with a **throwaway keypair** (the public key is injectable in tests; no real-signed keys are
     committed);
   - samples of `session.json`, `.env` (with a BOM case), `history.jsonl`, `timeoff.json`, and the state JSON.
@@ -372,20 +392,34 @@ while the rest is built.
   - Phases 0–10 exits are met;
   - one week of real alpha punches on this machine with no miss;
   - Nishant's machine-locked key verifies on 2.0.
+- **Clean-up:** a final commit removes everything in *Deleted at cutover*. CI then runs green with no Python.
 - **Rollback:** reinstall the 1.0.24 AppImage at the same path. The schedules, `session.json` and the license keep
   working, because 2.0 kept the formats.
 
 ## Deleted at cutover
 
-- **Python app:** `keka_*.py`, `license.py`, `tests/` (Python), `setup.sh`, `setup.ps1`, `bootstrap.py`,
-  `bootstrap.ps1`, `Auto-Keka.sh`/`.bat`/`.command`, `requirements*.txt`, `.github/scripts/smoke.py`, `scheduling/*`.
-- **Packaging:**
-  - `packaging/` for Nuitka, AppImage, DMG, icons, signing, the native-window check and RPM — each is replaced by its
-    Rust equivalent or dropped;
-  - `build-rpm.sh`.
-- **Swift client:** `macos/` (Swift), the `macos-client` CI job, the `macos-native` release job and
-  `Auto-Keka-macos-native.dmg`, `--serve`, `sidecar.json`.
-- **Kept:** `ui/index.html` (phone page), `tools/` (seller-only Python, with its own `tools/requirements.txt`), `LLD/`.
+Phase 11's last commit removes everything 2.0 no longer needs. The repo then holds the Rust workspace and
+only the files listed under **Kept**. Git history keeps the rest, and 1.0.24 stays installable from its release.
+
+| Group | Remove | Why |
+| --- | --- | --- |
+| Python app | `keka_*.py`, `license.py`, `requirements.txt`, `requirements-dev.txt`, `tests/` (Python), `__pycache__/`, `.pytest_cache/`, `.venv/` | Rewritten in `crates/` |
+| Launchers and installers | `Auto-Keka.sh` / `.bat` / `.command`, `setup.sh`, `setup.ps1`, `bootstrap.py`, `bootstrap.ps1`, `scheduling/` | The binary installs and schedules itself (Phase 7) |
+| Packaging | `packaging/` (Nuitka, AppImage, DMG, icons, signing, native-window check, RPM), `build-rpm.sh` | Replaced by Rust packaging (Phase 10) |
+| Swift client | `macos/`, `--serve`, `sidecar.json`, `Auto-Keka-macos-native.dmg` | Rune is native on macOS |
+| CI | Python jobs in `.github/workflows/ci.yml` (tests, installer, `macos-client`), the Python and `macos-native` jobs in `release.yml`, `.github/scripts/smoke.py` | `rust.yml` and the Rust release job replace them |
+| Fixture generator | `fixtures/gen_fixtures.py` | It imports `license.py`; the generated fixtures stay |
+| Plan | `RUST_PLAN.md` | Done; the 2.0 LLD records the design |
+| `.gitignore` | Python, Nuitka and Swift entries | Nothing left to ignore |
+| Local only (untracked) | `logs/`, old `Auto-Keka*.AppImage.bak` copies, Chromium builds in `…/Auto-Keka/ms-playwright` other than the one Chrome for Testing build 2.0 uses | Disk clean-up on this machine |
+
+**Moved:** `ui/index.html` → `crates/auto-keka/web/index.html` (the phone page; `ui/` goes).
+
+**Kept:** `crates/`, `fixtures/` (data), `Cargo.*`, `rust-toolchain.toml`, `rustfmt.toml`, `clippy.toml`,
+`.gitattributes`, `.env.example` (same keys), `DESIGN.md` (UI tokens), `README.md` (rewritten for 2.0), `LLD/`, and
+`tools/` (seller-only Python, with its own `tools/requirements.txt`).
+
+**Not ours to touch:** `PRODUCT.md`, `.impeccable/`, `brag-output/` (untracked, outside the plan).
 
 ## Main crates
 
@@ -425,8 +459,8 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is called as a sy
 
 ## Progress
 
-- [ ] Phase 0 — Spikes (U1, U2, U3, CDP)
-- [ ] Phase 1 — Scaffold and fixtures
+- [ ] Phase 0 — Spikes (U2 done, U3 needs the clocked-in sample, U1 and CDP open)
+- [ ] Phase 1 — Scaffold and fixtures (done locally; CI on 3 OSes pending the push)
 - [ ] Phase 2 — Data layer and license
 - [ ] Phase 3 — API read path and shadow run
 - [ ] Phase 4 — Auth

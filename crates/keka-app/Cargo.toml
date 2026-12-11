@@ -6,6 +6,12 @@ rust-version.workspace = true
 
 [dependencies]
 keka-domain.workspace = true
+chrono.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

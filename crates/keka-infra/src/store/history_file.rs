@@ -1,10 +1,13 @@
-//! `logs/history.jsonl`: the activity log, one JSON object per line, append-only.
+//! `logs/history.jsonl`, the activity log, and `logs/shadow.jsonl`, the shadow run's decisions:
+//! one JSON object per line, append-only.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 
+use keka_app::shadow::ShadowRecord;
 use keka_domain::history::HistoryEntry;
+use serde::Serialize;
 
 fn history_path(data_dir: &Path) -> PathBuf {
     data_dir.join("logs").join("history.jsonl")
@@ -16,24 +19,38 @@ fn history_path(data_dir: &Path) -> PathBuf {
 /// # Errors
 /// Creating the folder, reading the last byte or writing failed.
 pub fn append_history_entry(data_dir: &Path, entry: &HistoryEntry) -> io::Result<()> {
-    fs::create_dir_all(data_dir.join("logs"))?;
+    append_json_line(&history_path(data_dir), entry)
+}
+
+/// Appends one line to `logs/shadow.jsonl`, the same way as [`append_history_entry`].
+///
+/// # Errors
+/// Creating the folder, reading the last byte or writing failed.
+pub fn append_shadow_record(data_dir: &Path, record: &ShadowRecord) -> io::Result<()> {
+    append_json_line(&data_dir.join("logs").join("shadow.jsonl"), record)
+}
+
+fn append_json_line(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    if let Some(logs_dir) = path.parent() {
+        fs::create_dir_all(logs_dir)?;
+    }
     let mut options = OpenOptions::new();
     options.read(true).append(true).create(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut history_file = options.open(history_path(data_dir))?;
+    let mut log_file = options.open(path)?;
     let mut line = String::new();
-    if history_file.metadata()?.len() > 0 {
+    if log_file.metadata()?.len() > 0 {
         let mut last_byte = [0];
-        history_file.seek(SeekFrom::End(-1))?;
-        history_file.read_exact(&mut last_byte)?;
+        log_file.seek(SeekFrom::End(-1))?;
+        log_file.read_exact(&mut last_byte)?;
         if last_byte != *b"\n" {
             line.push('\n');
         }
     }
-    line += &serde_json::to_string(entry)?;
+    line += &serde_json::to_string(value)?;
     line.push('\n');
-    history_file.write_all(line.as_bytes())
+    log_file.write_all(line.as_bytes())
 }
 
 /// The last `max_entries` entries, oldest first. Blank and unreadable lines (a half-written last

@@ -7,12 +7,20 @@ rust-version.workspace = true
 [dependencies]
 keka-app.workspace = true
 keka-domain.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-registry.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+wiremock.workspace = true
 
 [lints]
 workspace = true

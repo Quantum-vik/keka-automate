@@ -295,10 +295,16 @@ while the rest is built.
   - **never refreshes it and never writes anything**;
   - decides punch/skip/wait from the API;
   - appends the decision to `logs/shadow.jsonl`.
-- Install shadow timers on this machine only, at the same times as the Python jobs, and compare each day with
-  Python's `history.jsonl`.
+- Install shadow timers on this machine only, at the same times as the Python jobs (installed 11 Dec, first run
+  Mon 14 Dec), and compare each day with Python's `history.jsonl`.
+- **Judged as of its own start.** The shadow takes `started_at` first, uses it for every gate, and reads Keka's state
+  only from entries stamped at or before it. 1.0.24's own punch, which lands seconds later, never counts, so the two
+  timers can fire together, even on a wake catch-up.
+- **Stale token.** The shadow never refreshes. On a 401 it re-reads `session.json` every 60 s for up to 45 min, waiting
+  for 1.0.24 to save a fresh token, and records `unreadable` if none comes. Each line carries `expires_at_ms`.
 - **Exit:** the shadow decisions match Python's real outcome on 10 consecutive working days, including a catch-up or a
-  late start if one happens.
+  late start if one happens. A day whose run ended `unreadable` counts only if its local-gate decision matched, and
+  at most 3 of the 10 days may be like that.
 
 ### Phase 4 — Auth
 
@@ -449,7 +455,7 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | Crate | Version | In | For |
 | --- | --- | --- | --- |
 | `tokio` | 1.54.1 | app, infra, bin | async runtime |
-| `reqwest` (rustls, json) | 0.13.5 | infra | HTTPS to Keka and `/connect/token` |
+| `reqwest` (`rustls-no-provider`, `system-proxy`) + `rustls` (`ring`) | 0.13.5 + 0.23.48 | infra | HTTPS to Keka and `/connect/token`; ring instead of aws-lc, so no C/NASM build |
 | `serde`, `serde_json` | 1.0.230, 1.0.157 | domain, infra | types, files, wire DTOs |
 | `thiserror` / `anyhow` | 2.0.21 / 1.0.105 | domain, app, infra / bin | typed errors / top-level context |
 | `chromiumoxide` or `headless_chrome` | 0.9.1 / 1.0.22 | infra | CDP sign-in (Phase 0 picks) |
@@ -484,7 +490,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 0 — Spikes (U2 done, U3 needs the clocked-in sample, U1 and CDP open)
 - [ ] Phase 1 — Scaffold and fixtures (done locally; CI on 3 OSes pending the push)
 - [ ] Phase 2 — Data layer and license (done locally; Windows/macOS lock and machine-id checks run in CI after the push)
-- [ ] Phase 3 — API read path and shadow run
+- [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
 - [ ] Phase 4 — Auth
 - [ ] Phase 5 — Browser sign-in
 - [ ] Phase 6 — Punch engine

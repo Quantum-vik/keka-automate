@@ -5,8 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+keka-app.workspace = true
+keka-domain.workspace = true
 keka-infra.workspace = true
+anyhow.workspace = true
+chrono.workspace = true
 rune.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 
 [lints]
 workspace = true

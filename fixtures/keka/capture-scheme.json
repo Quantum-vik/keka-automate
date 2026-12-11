@@ -1,0 +1,10 @@
+{
+  "succeeded": true,
+  "message": null,
+  "errors": [],
+  "data": {
+    "manualWebClockinEnabled": true,
+    "requireLocationForWebClockIn": false,
+    "ipRestrictedForManualClockin": false
+  }
+}

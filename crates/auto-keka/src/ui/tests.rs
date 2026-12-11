@@ -346,9 +346,12 @@ struct FakeRunner {
 
 impl CommandRunner for FakeRunner {
     fn run(&self, argv: &[&str], _stdin: Option<&str>) -> io::Result<CommandOutput> {
-        self.commands.lock().unwrap().push(argv.join(" "));
+        let command = argv.join(" ");
+        // As on a desktop with no polkit agent to authorise it.
+        let is_success = !command.starts_with("loginctl enable-linger");
+        self.commands.lock().unwrap().push(command);
         Ok(CommandOutput {
-            is_success: true,
+            is_success,
             stdout: String::new(),
             stderr: String::new(),
         })
@@ -450,7 +453,7 @@ fn commands_validate_then_change_only_their_data_folder() {
         ),
         ("punch", Command::Punch(PunchAction::In), "failed"),
         ("bad schedule", schedule("25:00"), "failed"),
-        ("schedule", schedule("9:30"), "notice"),
+        ("schedule without linger", schedule("9:30"), "notice"),
         ("bad date", add("2026-13-01"), "failed"),
         ("time off", add("2026-12-24"), "notice"),
         ("second time off", add("2026-12-31"), "notice"),
@@ -478,6 +481,12 @@ fn commands_validate_then_change_only_their_data_folder() {
     assert_eq!(
         outcomes[5],
         Outcome::Failed("Clock-in failed: clock-in request not confirmed yet".to_owned())
+    );
+    let linger_hint = "run this once:\n    loginctl enable-linger tester";
+    assert!(
+        matches!(&outcomes[7], Outcome::Notice(text) if text.ends_with(linger_hint)),
+        "{:?}",
+        outcomes[7]
     );
     assert!(
         is_schedule_written(data_dir.path()),

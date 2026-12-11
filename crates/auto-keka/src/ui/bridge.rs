@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -7,7 +8,7 @@ use std::time::Duration;
 use chrono::{Local, NaiveDateTime};
 use keka_app::AppError;
 use keka_app::auth::{RefreshPolicy, obtain_access_token};
-use keka_app::ports::SettingsRepo;
+use keka_app::ports::{InstalledSchedule, SettingsRepo};
 use keka_app::ports::{KekaApi as _, Scheduler as _};
 use keka_app::schedule::apply_schedule;
 use keka_domain::attendance::{TodayState, find_day};
@@ -299,22 +300,37 @@ impl<K: Keka, R: CommandRunner> Services<K, R> {
         };
         let files = DataDirFiles::new(&self.data_dir, WorkSchedule::from_settings(None, None));
         let settings = OnboardedSettings(&self.data_dir);
-        if let Err(error) = apply_schedule(
+        let applied = apply_schedule(
             &settings,
             scheduler,
             &files,
             &SystemClock,
             in_time,
             out_time,
-        ) {
-            return Outcome::Failed(error.to_string());
+        );
+        let installed = match applied {
+            Ok(installed) => installed,
+            Err(error) => return Outcome::Failed(error.to_string()),
+        };
+        let mut notice = "Schedule saved".to_owned();
+        if let Err(error) = scheduler.install_autostart() {
+            let _ = write!(notice, ", but opening at login isn't set up: {error}");
         }
-        match scheduler.install_autostart() {
-            Ok(()) => Outcome::Notice("Schedule saved".to_owned()),
-            Err(error) => Outcome::Notice(format!(
-                "Schedule saved, but opening at login isn't set up: {error}"
-            )),
+        // 1.0.24's `linger_warning`: `loginctl enable-linger` can fail with nothing to ask for
+        // authorisation, and then the timers die at logout.
+        if installed
+            == (InstalledSchedule::SystemdTimers {
+                is_lingering: false,
+            })
+        {
+            let _ = write!(
+                notice,
+                ". Timers only run while you're logged in. To punch even when logged out, run \
+                 this once:\n    loginctl enable-linger {}",
+                scheduler.user.user_name
+            );
         }
+        Outcome::Notice(notice)
     }
 
     // 1.0.24's window re-adds the jobs when they went missing, but never before setup finished.

@@ -14,8 +14,8 @@ pub struct SessionLock {
 }
 
 impl SessionLock {
-    // `None` when busy past `timeout`. Like 1.0.24, a punch then goes on without it; a token
-    // refresh never does.
+    // `None` when busy past `timeout`. Unlike 1.0.24, neither a punch nor a token refresh goes on
+    // without it: both fail with `SessionLockBusy`.
     #[must_use]
     pub fn acquire(data_dir: &Path, timeout: Duration) -> Option<Self> {
         fs::create_dir_all(data_dir).ok()?;

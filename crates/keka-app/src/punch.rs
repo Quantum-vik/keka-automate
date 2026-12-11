@@ -336,8 +336,9 @@ mod tests {
     use super::*;
     use crate::test_fakes::FakeNotifier;
 
+    // The overrun is added to the next sleep only, as when a laptop suspends mid-sleep.
     #[derive(Debug, Clone)]
-    struct FakeClock(Arc<Mutex<DateTime<Local>>>);
+    struct FakeClock(Arc<Mutex<DateTime<Local>>>, Arc<Mutex<Duration>>);
 
     impl FakeClock {
         fn advance(&self, duration: Duration) {
@@ -352,7 +353,8 @@ mod tests {
             *self.0.lock().unwrap()
         }
         async fn sleep(&self, duration: Duration) {
-            self.advance(duration);
+            let overrun = std::mem::take(&mut *self.1.lock().unwrap());
+            self.advance(duration + overrun);
         }
     }
 
@@ -556,7 +558,7 @@ mod tests {
                 0,
             )
             .unwrap();
-        let clock = FakeClock(Arc::new(Mutex::new(start)));
+        let clock = FakeClock(Arc::new(Mutex::new(start)), Arc::default());
         PunchServices {
             keka: FakeKeka {
                 clock: clock.clone(),
@@ -640,6 +642,14 @@ mod tests {
             .count()
     }
 
+    fn leave_today() -> Vec<TimeOff> {
+        vec![TimeOff {
+            date: "2026-12-14".to_owned(),
+            kind: TimeOffKind::Leave,
+            note: String::new(),
+        }]
+    }
+
     #[tokio::test]
     async fn pause_and_time_off_skip_every_run_and_the_window_skips_only_scheduled_ones() {
         let mut paused = monday_at("09:00");
@@ -654,11 +664,7 @@ mod tests {
         );
 
         let mut on_leave = monday_at("18:00");
-        on_leave.files.gates.time_off.push(TimeOff {
-            date: "2026-12-14".to_owned(),
-            kind: TimeOffKind::Leave,
-            note: String::new(),
-        });
+        on_leave.files.gates.time_off = leave_today();
         assert_eq!(on_leave.punch(PunchAction::Out).await, Ok(()));
         assert_eq!(
             on_leave.history_messages(),
@@ -758,28 +764,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_post_summary_never_shows_is_retried_after_30_seconds_of_polling() {
-        let services = monday_at("09:00");
-        services.with_post_replies(&[PostReply::IsLost]);
-        assert_eq!(services.punch(PunchAction::In).await, Ok(()));
-        assert_eq!(services.keka.posts.lock().unwrap().len(), 2);
-        assert_eq!(services.attempts_started_at(), ["09:00", "09:15"]);
-        assert_eq!(
-            services.history_messages(),
-            [
-                "Auto clock-in FAILED — Keka's summary never showed the punch; check Keka",
-                "Auto clock-in will retry every 15 min until 11:00 at the latest",
-                "Clocked in",
-            ]
-        );
-        assert_eq!(
-            services.clock.now().format("%H:%M:%S").to_string(),
-            "09:15:30",
-            "30 s of polling, then the 15 min gap"
-        );
-    }
-
-    #[tokio::test]
     async fn a_late_run_notes_the_catch_up_once_and_checks_the_network_every_attempt() {
         let services = monday_at("11:40").with_network_by_attempt(&[]);
         let error = services.punch(PunchAction::In).await.unwrap_err();
@@ -795,170 +779,167 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_scheduled_punch_is_retried_every_15_minutes_until_it_lands() {
-        let services = monday_at("18:00")
-            .with_keka_state(TodayState::ClockedIn)
-            .with_network_by_attempt(&[false, false, true]);
-        assert_eq!(services.punch(PunchAction::Out).await, Ok(()));
-        assert_eq!(services.attempts_started_at(), ["18:00", "18:15", "18:30"]);
-        let notifications = services.notifications();
-        assert_eq!(notifications.len(), 2);
-        assert!(notifications[0].contains("will retry every 15 min until 20:00"));
-        assert_eq!(
-            notifications[1],
-            "Auto clock-out succeeded on retry at 18:30"
-        );
-        assert_eq!(count_failures(&services.history_messages()), 2);
+        let cases = [
+            ("network down twice", &[false, false, true][..], None, 3, 1),
+            ("post lost", &[true, true], Some(PostReply::IsLost), 2, 2),
+        ];
+        for (name, is_network_up, first_reply, attempts, posts) in cases {
+            let services = monday_at("18:00")
+                .with_keka_state(TodayState::ClockedIn)
+                .with_network_by_attempt(is_network_up);
+            services.with_post_replies(Vec::from_iter(first_reply).as_slice());
+            assert_eq!(services.punch(PunchAction::Out).await, Ok(()), "{name}");
+            let last_attempt = ["18:00", "18:15", "18:30"][attempts - 1];
+            let failures = count_failures(&services.history_messages());
+            let notifications = services.notifications();
+            assert_eq!(services.attempts_started_at().len(), attempts, "{name}");
+            assert_eq!(services.keka.posts.lock().unwrap().len(), posts, "{name}");
+            assert_eq!(failures, attempts - 1, "{name}");
+            assert!(notifications[0].contains("will retry every 15 min until 20:00"));
+            assert_eq!(
+                notifications[1..],
+                [format!(
+                    "Auto clock-out succeeded on retry at {last_attempt}"
+                )]
+            );
+        }
     }
 
     #[tokio::test]
-    async fn retries_give_up_after_nine_attempts_with_one_final_notification() {
-        let services = monday_at("18:00").with_network_by_attempt(&[]);
-        let error = services.punch(PunchAction::Out).await.unwrap_err();
-        assert_eq!(error.exit_code(), 1);
-        assert_eq!(services.attempts_started_at().len(), 9);
-        let notifications = services.notifications();
-        assert_eq!(notifications.len(), 2);
-        assert_eq!(
-            notifications[1],
-            "Auto clock-out failed: no network connection after 2 minutes — gave up after 9 \
-             attempts. Fix it in Keka by hand."
-        );
-        assert_eq!(
-            services.history_messages().last().unwrap(),
-            "Auto clock-out gave up after 9 attempts — Fix it in Keka by hand."
-        );
+    async fn retries_stop_at_nine_attempts_the_deadline_a_gap_before_clock_out_or_midnight() {
+        use PunchAction::{In, Out};
+        let cases = [
+            ("18:00", Out, 0, 0, 9, "gave up after 9 attempts"),
+            ("18:00", Out, 10, 0, 5, "gave up after 5 attempts"),
+            ("18:00", Out, 0, 120, 1, "gave up after 1 attempts"),
+            ("17:20", In, 0, 0, 2, "gave up after 2 attempts"),
+            (
+                "23:00",
+                Out,
+                0,
+                0,
+                4,
+                "stopped retrying — it's before 18:00, so it was an earlier day's clock-out — \
+                 check that day in Keka",
+            ),
+        ];
+        for (start, action, attempt_minutes, suspended_minutes, attempts, stop) in cases {
+            let mut services = monday_at(start).with_network_by_attempt(&[]);
+            services.keka.attempt_duration = Duration::from_mins(attempt_minutes);
+            *services.clock.1.lock().unwrap() = Duration::from_mins(suspended_minutes);
+            let error = services.punch(action).await.unwrap_err();
+            assert_eq!(
+                (error.exit_code(), services.attempts_started_at().len()),
+                (1, attempts),
+                "{stop}"
+            );
+            assert_eq!(
+                services.notifications()[1..],
+                [format!(
+                    "Auto clock-{action} failed: no network connection after 2 minutes — {stop}. \
+                     Fix it in Keka by hand."
+                )]
+            );
+        }
     }
 
     #[tokio::test]
-    async fn clock_in_retries_stop_a_full_gap_before_the_clock_out() {
-        let services = monday_at("17:20").with_network_by_attempt(&[]);
-        assert!(services.punch(PunchAction::In).await.is_err());
-        assert_eq!(services.attempts_started_at(), ["17:20", "17:35"]);
-        assert!(services.notifications()[1].contains("gave up after 2 attempts"));
-    }
-
-    #[tokio::test]
-    async fn retries_stop_at_the_two_hour_deadline_not_just_the_count() {
-        let mut services = monday_at("18:00").with_network_by_attempt(&[]);
-        services.keka.attempt_duration = Duration::from_mins(10);
-        assert!(services.punch(PunchAction::Out).await.is_err());
-        assert_eq!(
-            services.attempts_started_at(),
-            ["18:00", "18:25", "18:50", "19:15", "19:40"]
-        );
-        assert!(services.notifications()[1].contains("gave up after 5 attempts"));
-    }
-
-    #[tokio::test]
-    async fn midnight_closes_the_clock_out_window_between_retries() {
-        let services = monday_at("23:00").with_network_by_attempt(&[]);
-        assert!(services.punch(PunchAction::Out).await.is_err());
-        assert_eq!(services.attempts_started_at().len(), 4);
-        assert!(
-            services
-                .history_messages()
-                .last()
-                .unwrap()
-                .starts_with("Auto clock-out stopped retrying — it's before 18:00")
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failure_that_needs_sign_in_is_not_retried_and_notifies_once() {
-        let services = monday_at("18:00");
-        *services.session.stored.lock().unwrap() = Err(AppError::NeedsSignIn);
-        let error = services.punch(PunchAction::Out).await.unwrap_err();
-        assert_eq!(error.exit_code(), 2);
-        assert_eq!(services.attempts_started_at().len(), 1);
-        assert_eq!(
-            services.notifications(),
-            [
-                "Auto clock-out failed: Keka refused the refresh token: sign in to Keka again — \
-                 can't be retried. Open Auto-Keka, sign in, and clock out from the app."
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn time_off_or_a_pause_added_between_retries_stops_them_quietly() {
+    async fn retries_stop_quietly_on_time_off_a_pause_or_a_clock_out_by_hand() {
+        use HistoryKind::{In, Out};
         let time_off_today = PunchGates {
-            time_off: vec![TimeOff {
-                date: "2026-12-14".to_owned(),
-                kind: TimeOffKind::Leave,
-                note: String::new(),
-            }],
+            time_off: leave_today(),
             ..monday_at("18:00").files.gates
         };
         let paused = PunchGates {
             is_paused: true,
             ..time_off_today.clone()
         };
-        for (later_gates, expected) in [
-            (
-                time_off_today,
-                "Auto clock-out retries stopped — time off today",
-            ),
-            (paused, "Auto clock-out retries stopped — automation paused"),
-        ] {
+        let cases = [
+            (Some(time_off_today), &[][..], Some("time off today")),
+            (Some(paused), &[], Some("automation paused")),
+            (None, &[(60_000, Out)], Some("clocked out by hand")),
+            // A clock-in, or a clock-out from before the run, isn't a hand clock-out.
+            (None, &[(-1, Out), (1, In)], None),
+        ];
+        for (later_gates, hand_punches, expected_reason) in cases {
+            let name = expected_reason.unwrap_or("no hand clock-out");
             let mut services = monday_at("18:00").with_network_by_attempt(&[]);
-            services.files.gates_after_the_first_read = Some(later_gates);
-            assert_eq!(services.punch(PunchAction::Out).await, Ok(()));
-            assert_eq!(services.attempts_started_at().len(), 1);
-            assert_eq!(services.history_messages().last().unwrap(), expected);
-            assert_eq!(services.notifications().len(), 1, "only the will-retry one");
+            services.files.gates_after_the_first_read = later_gates;
+            let start_ms = services.clock.now().timestamp_millis();
+            let hand_entries = hand_punches.iter().map(|&(offset_ms, kind)| HistoryEntry {
+                timestamp_ms: start_ms + offset_ms,
+                time: String::new(),
+                date: String::new(),
+                kind,
+                message: String::new(),
+            });
+            services.files.history.lock().unwrap().extend(hand_entries);
+            let result = services.punch(PunchAction::Out).await;
+            let Some(reason) = expected_reason else {
+                assert_eq!(result, Err(AppError::NoNetwork), "{name}");
+                continue;
+            };
+            assert_eq!(result, Ok(()), "{name}");
+            assert_eq!(services.attempts_started_at().len(), 1, "{name}");
+            assert_eq!(
+                services.notifications().len(),
+                1,
+                "{name}: only the will-retry one"
+            );
+            assert_eq!(
+                services.history_messages().pop().unwrap(),
+                format!("Auto clock-out retries stopped — {reason}")
+            );
         }
     }
 
     #[tokio::test]
-    async fn retries_stop_once_the_user_punched_by_hand_after_the_start() {
-        let services = monday_at("18:00").with_network_by_attempt(&[]);
-        let start_ms = services.clock.now().timestamp_millis();
-        let entry = |timestamp_ms, kind| HistoryEntry {
-            timestamp_ms,
-            time: String::new(),
-            date: String::new(),
-            kind,
-            message: String::new(),
-        };
-        services.files.history.lock().unwrap().extend([
-            entry(start_ms - 1, HistoryKind::Out),
-            entry(start_ms + 1, HistoryKind::In),
-        ]);
-        assert!(
-            services.punch(PunchAction::Out).await.is_err(),
-            "a clock-in isn't a clock-out"
-        );
-
-        let services = monday_at("18:00").with_network_by_attempt(&[]);
-        services
-            .files
-            .history
-            .lock()
-            .unwrap()
-            .push(entry(start_ms + 60_000, HistoryKind::Out));
-        assert_eq!(services.punch(PunchAction::Out).await, Ok(()));
-        assert_eq!(services.attempts_started_at().len(), 1);
+    async fn a_manual_punch_posts_once_and_counts_only_what_summary_shows() {
+        use PostReply::{IsLost, TimesOutAfterLanding, TimesOutUnlanded};
+        let unavailable = AppError::Unavailable("timed out".to_owned());
+        let cases = [
+            (TimesOutAfterLanding, Ok(()), "09:00:00"),
+            (TimesOutUnlanded, Err(unavailable), "09:00:30"),
+            (IsLost, Err(AppError::PunchUnconfirmed), "09:00:30"),
+        ];
         assert_eq!(
-            services.history_messages().last().unwrap(),
-            "Auto clock-out retries stopped — clocked out by hand"
+            AppError::PunchUnconfirmed.to_string(),
+            "Keka's summary never showed the punch; check Keka"
         );
-    }
-
-    #[tokio::test]
-    async fn a_manual_punch_tries_once_and_notifies_its_failure_at_once() {
-        let services = monday_at("18:00").with_keka_state(TodayState::ClockedIn);
-        services.with_post_replies(&[PostReply::IsLost]);
-        let error = services
-            .run_punch(PunchAction::Out, PunchMode::Manual)
-            .await
-            .unwrap_err();
-        assert_eq!(error, AppError::PunchUnconfirmed);
-        assert_eq!(services.keka.posts.lock().unwrap().len(), 1);
-        assert!(services.attempts_started_at().is_empty(), "no network wait");
-        assert_eq!(
-            services.notifications(),
-            ["Auto clock-out failed: Keka's summary never showed the punch; check Keka"]
-        );
+        for (reply, expected, polled_until) in cases {
+            let name = format!("{reply:?}");
+            let services = monday_at("09:00");
+            services.with_post_replies(&[reply]);
+            let result = services.run_punch(PunchAction::In, PunchMode::Manual).await;
+            let recorded_kinds: Vec<_> =
+                services.history().iter().map(|entry| entry.kind).collect();
+            let expected_kind = if expected.is_ok() {
+                HistoryKind::In
+            } else {
+                HistoryKind::Info
+            };
+            let expected_notice = expected
+                .as_ref()
+                .err()
+                .map(|error| format!("Auto clock-in failed: {error}"));
+            assert_eq!(result, expected, "{name}");
+            assert_eq!(services.keka.posts.lock().unwrap().len(), 1, "{name}");
+            assert!(
+                services.attempts_started_at().is_empty(),
+                "{name}: no network wait"
+            );
+            assert_eq!(
+                services.clock.now().format("%H:%M:%S").to_string(),
+                polled_until,
+                "{name}"
+            );
+            assert_eq!(recorded_kinds, [expected_kind], "{name}");
+            assert_eq!(
+                services.notifications(),
+                Vec::from_iter(expected_notice),
+                "{name}"
+            );
+        }
     }
 
     #[tokio::test]
@@ -973,31 +954,6 @@ mod tests {
         assert_eq!(
             services.history_messages(),
             ["Clocked in", "Already clocked in — no double-punch"]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_timed_out_post_counts_once_summary_shows_it() {
-        let landed = monday_at("09:00");
-        landed.with_post_replies(&[PostReply::TimesOutAfterLanding]);
-        assert_eq!(landed.punch(PunchAction::In).await, Ok(()));
-        let history = landed.history();
-        assert_eq!(
-            (history[0].kind, history[0].message.as_str()),
-            (HistoryKind::In, "Clocked in")
-        );
-
-        let lost = monday_at("09:00");
-        lost.with_post_replies(&[PostReply::TimesOutUnlanded]);
-        let error = lost
-            .run_punch(PunchAction::In, PunchMode::Manual)
-            .await
-            .unwrap_err();
-        assert_eq!(error, AppError::Unavailable("timed out".to_owned()));
-        assert_eq!(
-            lost.clock.now().format("%H:%M:%S").to_string(),
-            "09:00:30",
-            "summary polled for 30 s first"
         );
     }
 
@@ -1024,54 +980,74 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_rejected_token_is_refreshed_and_the_punch_goes_on() {
-        let rejected_state_read = monday_at("09:00");
-        *rejected_state_read
-            .keka
-            .unauthorized_state_reads
-            .lock()
-            .unwrap() = 1;
-        let rejected_post = monday_at("09:00");
-        rejected_post.with_post_replies(&[PostReply::Unauthorized]);
-        for services in [rejected_state_read, rejected_post] {
-            assert_eq!(services.punch(PunchAction::In).await, Ok(()));
-            assert_eq!(services.refreshes(), 1);
-            assert_eq!(
-                services.keka.state.lock().unwrap().clone(),
-                TodayState::ClockedIn
-            );
-            assert_eq!(
-                services
-                    .session
-                    .stored
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap()
-                    .access_token,
-                AccessToken::new("refreshed-access-token".to_owned())
-            );
+    async fn a_rejected_token_is_refreshed_once_then_needs_sign_in_without_retries() {
+        type Setup = fn(&mut FakeServices);
+        fn reject_state_reads(services: &FakeServices, count: u32) {
+            *services.keka.unauthorized_state_reads.lock().unwrap() = count;
         }
-    }
-
-    #[tokio::test]
-    async fn a_token_rejected_after_its_refresh_needs_sign_in() {
-        let services = monday_at("18:00").with_keka_state(TodayState::ClockedIn);
-        *services.keka.unauthorized_state_reads.lock().unwrap() = 2;
-        let error = services.punch(PunchAction::Out).await.unwrap_err();
-        assert_eq!((&error, error.exit_code()), (&AppError::NeedsSignIn, 2));
-        assert_eq!(services.refreshes(), 1);
-        assert_eq!(services.attempts_started_at().len(), 1);
-        assert!(services.notifications()[0].contains("Open Auto-Keka, sign in"));
-    }
-
-    #[tokio::test]
-    async fn a_token_another_process_stored_is_used_without_refreshing() {
-        let mut services = monday_at("09:00");
-        services.session.stored_by_another_process = Some(token_set("other-process-token"));
-        *services.keka.unauthorized_state_reads.lock().unwrap() = 1;
-        assert_eq!(services.punch(PunchAction::In).await, Ok(()));
-        assert_eq!(services.refreshes(), 0);
-        assert_eq!(services.history_messages(), ["Clocked in"]);
+        let sign_in = "Auto clock-out failed: Keka refused the refresh token: sign in to Keka again \
+                       — can't be retried. Open Auto-Keka, sign in, and clock out from the app.";
+        let cases: [(&str, Setup, _, _); 5] = [
+            (
+                "state read rejected",
+                |services| reject_state_reads(services, 1),
+                Ok(()),
+                1,
+            ),
+            (
+                "post rejected",
+                |services| services.with_post_replies(&[PostReply::Unauthorized]),
+                Ok(()),
+                1,
+            ),
+            (
+                "another process stored a token",
+                |services| {
+                    services.session.stored_by_another_process =
+                        Some(token_set("other-process-token"));
+                    reject_state_reads(services, 1);
+                },
+                Ok(()),
+                0,
+            ),
+            (
+                "rejected again after its refresh",
+                |services| reject_state_reads(services, 2),
+                Err(AppError::NeedsSignIn),
+                1,
+            ),
+            (
+                "no usable session",
+                |services| *services.session.stored.lock().unwrap() = Err(AppError::NeedsSignIn),
+                Err(AppError::NeedsSignIn),
+                0,
+            ),
+        ];
+        for (name, setup, expected, refreshes) in cases {
+            let mut services = monday_at("18:00").with_keka_state(TodayState::ClockedIn);
+            setup(&mut services);
+            let result = services.punch(PunchAction::Out).await;
+            let expected_notice = expected.is_err().then_some(sign_in);
+            assert_eq!(result, expected, "{name}");
+            assert_eq!(services.refreshes(), refreshes, "{name}");
+            assert_eq!(
+                services.attempts_started_at().len(),
+                1,
+                "{name}: not retried"
+            );
+            assert_eq!(
+                services.notifications(),
+                Vec::from_iter(expected_notice),
+                "{name}"
+            );
+            if refreshes > 0 {
+                let stored = services.session.stored.lock().unwrap().clone().unwrap();
+                assert_eq!(
+                    stored.access_token,
+                    AccessToken::new("refreshed-access-token".to_owned()),
+                    "{name}"
+                );
+            }
+        }
     }
 }

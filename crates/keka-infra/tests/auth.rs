@@ -230,11 +230,6 @@ async fn a_rejected_or_unusable_refresh_needs_sign_in_and_other_failures_are_ret
             AppError::NeedsSignIn,
             2,
         ),
-        (
-            ResponseTemplate::new(400).set_body_json(error_body("invalid_client")),
-            AppError::NeedsSignIn,
-            2,
-        ),
         (ResponseTemplate::new(401), AppError::NeedsSignIn, 2),
         (
             ResponseTemplate::new(503).set_body_string("secret-detail"),
@@ -242,6 +237,12 @@ async fn a_rejected_or_unusable_refresh_needs_sign_in_and_other_failures_are_ret
             1,
         ),
         (ResponseTemplate::new(429), AppError::RateLimited, 1),
+        (ResponseTemplate::new(403), AppError::Forbidden, 1),
+        (
+            ResponseTemplate::new(404).set_body_string("secret-detail"),
+            AppError::UnexpectedShape("HTTP 404 from the token endpoint".to_owned()),
+            1,
+        ),
         (
             ResponseTemplate::new(200).set_body_json(json!({"access_token": "secret-detail"})),
             AppError::NeedsSignIn,

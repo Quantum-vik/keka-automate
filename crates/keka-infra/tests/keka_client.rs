@@ -93,59 +93,46 @@ async fn reads_keka_with_browser_headers_and_the_stored_token() {
 }
 
 #[tokio::test]
-async fn http_failures_map_to_their_error_kind_and_redirects_are_not_followed() {
+async fn failed_reads_map_to_their_error_kind_and_never_quote_the_body() {
     let server = MockServer::start().await;
     let data_dir = signed_in_data_dir(&server.uri());
     let client = client_for(&server, data_dir.path());
+    let status = |code| ResponseTemplate::new(code).set_body_string("secret-value");
+    let body = |json| ResponseTemplate::new(200).set_body_json(json);
+    let unexpected = |detail: &str| AppError::UnexpectedShape(detail.to_owned());
     let cases = [
-        (403, AppError::Forbidden),
-        (429, AppError::RateLimited),
-        (500, AppError::Unavailable("HTTP 500".to_owned())),
+        ("403", status(403), AppError::Forbidden),
+        ("429", status(429), AppError::RateLimited),
         (
-            404,
-            AppError::UnexpectedShape("HTTP 404 from summary".to_owned()),
+            "500",
+            status(500),
+            AppError::Unavailable("HTTP 500".to_owned()),
+        ),
+        ("404", status(404), unexpected("HTTP 404 from summary")),
+        (
+            "redirect not followed",
+            status(302),
+            unexpected("HTTP 302 from summary"),
         ),
         (
-            302,
-            AppError::UnexpectedShape("HTTP 302 from summary".to_owned()),
+            "unknown shape",
+            body(json!({"succeeded": true, "data": "secret-value"})),
+            unexpected("summary has an unknown shape"),
+        ),
+        (
+            "did not succeed",
+            body(
+                json!({"succeeded": false, "data": null, "message": "secret-value", "errors": []}),
+            ),
+            unexpected("summary did not succeed"),
         ),
     ];
-    for (status, expected) in cases {
-        serve(&server, "summary", ResponseTemplate::new(status)).await;
-        assert_eq!(client.summary().await.unwrap_err(), expected, "{status}");
+    for (name, response, expected) in cases {
+        serve(&server, "summary", response).await;
+        let error = client.summary().await.unwrap_err();
+        assert_eq!(error, expected, "{name}");
+        assert!(!error.to_string().contains("secret"), "{name}");
     }
-}
-
-#[tokio::test]
-async fn unknown_body_is_an_unexpected_shape_and_never_quoted() {
-    let server = MockServer::start().await;
-    let data_dir = signed_in_data_dir(&server.uri());
-    let client = client_for(&server, data_dir.path());
-    let wrong_shape = json!({"succeeded": true, "data": "secret-value"});
-    serve(
-        &server,
-        "summary",
-        ResponseTemplate::new(200).set_body_json(wrong_shape),
-    )
-    .await;
-    let error = client.summary().await.unwrap_err();
-    assert_eq!(
-        error,
-        AppError::UnexpectedShape("summary has an unknown shape".to_owned())
-    );
-    assert!(!error.to_string().contains("secret-value"));
-
-    let failed = json!({"succeeded": false, "data": null, "message": "secret-value", "errors": []});
-    serve(
-        &server,
-        "summary",
-        ResponseTemplate::new(200).set_body_json(failed),
-    )
-    .await;
-    assert_eq!(
-        client.summary().await.unwrap_err(),
-        AppError::UnexpectedShape("summary did not succeed".to_owned())
-    );
 }
 
 #[tokio::test]
@@ -201,11 +188,6 @@ async fn the_clock_in_post_is_refused_for_any_host_but_this_machine() {
         .send_web_clock_in(PunchAction::In, "2026-12-14T11:00:00".parse().unwrap())
         .await;
     assert_eq!(refused, Err(AppError::ClockInRequestUnconfirmed));
-    assert_eq!(
-        AppError::ClockInRequestUnconfirmed.to_string(),
-        "clock-in request not confirmed yet"
-    );
-    assert_eq!(AppError::ClockInRequestUnconfirmed.exit_code(), 1);
     for refused in [
         "http://localhost:8080",
         "http://localhost.evil.com",

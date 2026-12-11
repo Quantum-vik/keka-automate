@@ -2,16 +2,21 @@
 
 mod ui;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::Context as _;
 use chrono::Local;
 use keka_app::AppError;
+use keka_app::ports::PunchFiles as _;
+use keka_app::punch::PunchServices;
 use keka_app::shadow::record_scheduled_punch;
-use keka_domain::punch::{PunchAction, PunchGates, WorkSchedule};
-use keka_infra::keka::KekaClient;
+use keka_domain::punch::{PunchAction, PunchMode, WorkSchedule};
+use keka_infra::keka::{KEKA_TOKEN_URL, KekaClient, TokenClient};
+use keka_infra::os::{DesktopNotifier, SystemClock};
 use keka_infra::paths::locate_data_dir;
-use keka_infra::store::{self, env_file, history_file, time_off_file};
+use keka_infra::store::session_file::TenantSession;
+use keka_infra::store::{DataDirFiles, env_file, history_file};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -56,8 +61,22 @@ fn run_punch(args: &[String]) -> ExitCode {
         }
     };
     let has_flag = |flag: &str| args[1..].iter().any(|arg| arg == flag);
-    if !(has_flag("--scheduled") && has_flag("--shadow")) {
-        eprintln!("Auto-Keka: --punch is not yet implemented in 2.0 (only --scheduled --shadow)");
+    let mode = if has_flag("--scheduled") {
+        PunchMode::Scheduled
+    } else {
+        PunchMode::Manual
+    };
+    if !has_flag("--shadow") {
+        return match run_real_punch(action, mode) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Auto-Keka punch failed: {error:#}");
+                exit_code_for(&error)
+            }
+        };
+    }
+    if mode != PunchMode::Scheduled {
+        eprintln!("Auto-Keka: --shadow runs only with --scheduled");
         return ExitCode::FAILURE;
     }
     match run_shadow_punch(action) {
@@ -77,26 +96,55 @@ fn exit_code_for(error: &anyhow::Error) -> ExitCode {
     )
 }
 
-fn run_shadow_punch(action: PunchAction) -> anyhow::Result<()> {
-    // Every gate is judged at the start, however long the network or a fresh token takes.
-    let started_at = Local::now();
+struct PunchSetup {
+    data_dir: PathBuf,
+    tenant_url: String,
+    files: DataDirFiles,
+}
+
+fn read_punch_setup() -> anyhow::Result<PunchSetup> {
     let data_dir = locate_data_dir().context("no home folder")?;
     let env_file = env_file::read_env_file(&data_dir).context("reading .env")?;
-    let gates = PunchGates {
-        schedule: WorkSchedule::from_settings(
-            env_file.get("KEKA_IN_TIME"),
-            env_file.get("KEKA_OUT_TIME"),
-        ),
-        is_paused: store::is_paused(&data_dir),
-        time_off: time_off_file::read_time_off(&data_dir),
-    };
+    let schedule =
+        WorkSchedule::from_settings(env_file.get("KEKA_IN_TIME"), env_file.get("KEKA_OUT_TIME"));
     let tenant_url = env_file
         .setting_with_env_override("KEKA_BASE_URL")
         .context("KEKA_BASE_URL is not set")?;
-    let keka = KekaClient::new(&tenant_url, &data_dir)?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    Ok(PunchSetup {
+        files: DataDirFiles::new(&data_dir, schedule),
+        data_dir,
+        tenant_url,
+    })
+}
+
+fn build_runtime() -> anyhow::Result<tokio::runtime::Runtime> {
+    Ok(tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()?;
-    let record = runtime.block_on(record_scheduled_punch(&keka, action, &gates, started_at));
-    history_file::append_shadow_record(&data_dir, &record).context("writing shadow.jsonl")
+        .build()?)
+}
+
+fn run_real_punch(action: PunchAction, mode: PunchMode) -> anyhow::Result<()> {
+    let setup = read_punch_setup()?;
+    let keka = KekaClient::new(&setup.tenant_url, &setup.data_dir)?.without_token_wait();
+    let services = PunchServices {
+        session: TenantSession::new(&setup.data_dir, keka.tenant_origin()),
+        token_endpoint: TokenClient::new(KEKA_TOKEN_URL, keka.tenant_origin())?,
+        keka,
+        files: setup.files,
+        clock: SystemClock,
+        notifier: DesktopNotifier,
+    };
+    build_runtime()?.block_on(services.run_punch(action, mode))?;
+    Ok(())
+}
+
+fn run_shadow_punch(action: PunchAction) -> anyhow::Result<()> {
+    // Every gate is judged at the start, however long the network or a fresh token takes.
+    let started_at = Local::now();
+    let setup = read_punch_setup()?;
+    let gates = setup.files.read_punch_gates();
+    let keka = KekaClient::new(&setup.tenant_url, &setup.data_dir)?;
+    let record =
+        build_runtime()?.block_on(record_scheduled_punch(&keka, action, &gates, started_at));
+    history_file::append_shadow_record(&setup.data_dir, &record).context("writing shadow.jsonl")
 }

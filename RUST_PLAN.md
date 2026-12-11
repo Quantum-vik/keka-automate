@@ -120,9 +120,9 @@ Four crates, one per layer. Cargo's dependency graph enforces the split.
 | `auto-keka`   | Presentation + wiring         | CLI, Rune window, phone server, `wiring.rs` (the one place that builds live adapters)           | (top layer)                              |
 
 - **Ports.** `keka-app/src/ports.rs` declares `KekaApi`, `TokenEndpoint`, `SignIn`, `SessionRepo`, `SettingsRepo`,
-  `HistoryRepo`, `TimeoffRepo`, `PauseRepo`, `LicenseRepo`, `Scheduler`, `Notifier`, `Clock`, `UpdateSource`, and a
-  `Ports` bundle with one associated type each. Services are generic over `P: Ports` (static dispatch, no
-  `async-trait`); port methods return `impl Future + Send`. `keka-infra` implements them for real; tests use in-memory
+  `HistoryRepo`, `TimeoffRepo`, `PauseRepo`, `LicenseRepo`, `Scheduler`, `Notifier`, `Clock`, `UpdateSource`. A service
+  takes only the ports it uses, as plain generics or one small struct of them (e.g. `PunchServices`); there is no
+  global `Ports` bundle (static dispatch, no `async-trait`). Port methods return `impl Future + Send`. `keka-infra` implements them for real; tests use in-memory
   fakes.
 - **Data services.** One repository per file (`session.json`, `.env`, `history.jsonl`, `timeoff.json`, `paused.flag`,
   `license.key`, `remote_token`). All share one atomic writer (`.tmp` + rename, 0600) and `session.lock`.
@@ -505,7 +505,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
 - [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
 - [ ] Phase 5 — Browser sign-in (done locally; real sign-in 11 Dec: tokens + expires_at captured, summary 200, refresh rotated, 1.0.24 loads the page; second sign-in method still to try)
-- [ ] Phase 6 — Punch engine
+- [ ] Phase 6 — Punch engine (code done locally; real punch blocked until the U1 capture on Mon 14 Dec)
 - [ ] Phase 7 — CLI, watchdog, schedules
 - [ ] Phase 8 — Phone server (on hold)
 - [ ] Phase 9 — Rune UI

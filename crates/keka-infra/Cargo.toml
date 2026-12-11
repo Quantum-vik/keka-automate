@@ -10,7 +10,8 @@ keka-domain.workspace = true
 chrono.workspace = true
 chromiumoxide.workspace = true
 futures.workspace = true
-reqwest = { workspace = true, features = ["form"] }
+notify-rust.workspace = true
+reqwest = { workspace = true, features = ["form", "json"] }
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,14 +19,19 @@ sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "time"] }
+url.workspace = true
 zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-registry.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "signal", "test-util"] }
 wiremock.workspace = true
+
+[[example]]
+name = "capture_clock_in_request"
+test = true
 
 [lints]
 workspace = true

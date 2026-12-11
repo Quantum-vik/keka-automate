@@ -5,11 +5,14 @@ pub mod lock;
 pub mod session_file;
 pub mod time_off_file;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::{env, fs, io};
 
 use atomic::write_file_atomically;
+use keka_app::ports::PunchFiles;
+use keka_domain::history::HistoryEntry;
+use keka_domain::punch::{PunchGates, WorkSchedule};
 
 const PAUSED_FLAG_FILE: &str = "paused.flag";
 const FAILURE_DISMISSED_FILE: &str = "failure_dismissed";
@@ -80,4 +83,39 @@ pub fn write_remote_token(data_dir: &Path, remote_token: &str) -> io::Result<()>
 fn read_trimmed_text(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;
     Some(text.trim().to_owned()).filter(|trimmed| !trimmed.is_empty())
+}
+
+#[derive(Debug, Clone)]
+pub struct DataDirFiles {
+    data_dir: PathBuf,
+    schedule: WorkSchedule,
+}
+
+impl DataDirFiles {
+    #[must_use]
+    pub fn new(data_dir: &Path, schedule: WorkSchedule) -> Self {
+        Self {
+            data_dir: data_dir.to_owned(),
+            schedule,
+        }
+    }
+}
+
+impl PunchFiles for DataDirFiles {
+    fn read_punch_gates(&self) -> PunchGates {
+        PunchGates {
+            schedule: self.schedule,
+            is_paused: is_paused(&self.data_dir),
+            time_off: time_off_file::read_time_off(&self.data_dir),
+        }
+    }
+
+    // As 1.0.24 does: a punch never fails over its history line.
+    fn append_history(&self, entry: &HistoryEntry) {
+        let _ = history_file::append_history_entry(&self.data_dir, entry);
+    }
+
+    fn read_history(&self, max_entries: usize) -> Vec<HistoryEntry> {
+        history_file::read_history(&self.data_dir, max_entries)
+    }
 }

@@ -28,15 +28,24 @@ pub enum AppError {
     Unavailable(String),
     #[error("unexpected response: {0}")]
     UnexpectedShape(String),
+    #[error("Keka's summary never showed the punch; check Keka")]
+    PunchUnconfirmed,
+    #[error("clock-in request not confirmed yet")]
+    ClockInRequestUnconfirmed,
 }
 
 impl AppError {
+    #[must_use]
+    pub fn needs_user(&self) -> bool {
+        matches!(
+            self,
+            Self::NoAccessToken | Self::NoSession | Self::NeedsSignIn | Self::SaveSession(_)
+        )
+    }
+
     // 1.0.24's contract: 2 when the user must sign in again, 1 when another run may succeed.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
-        match self {
-            Self::NoAccessToken | Self::NoSession | Self::NeedsSignIn | Self::SaveSession(_) => 2,
-            _ => 1,
-        }
+        if self.needs_user() { 2 } else { 1 }
     }
 }

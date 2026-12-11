@@ -42,10 +42,26 @@ where
     if !is_due(&stored_under_lock) {
         return Ok(stored_under_lock.access_token);
     }
-    let refresh_token = stored_under_lock.refresh_token.ok_or(AppError::NoSession)?;
+    refresh_holding_lock(session, token_endpoint, lock, stored_under_lock)
+        .await
+        .map(|(_lock, access_token)| access_token)
+}
+
+// Its own task, so cancelling the caller can't drop the rotated tokens before they're saved; the
+// lock comes back with the new token.
+pub async fn refresh_holding_lock<Session, Endpoint>(
+    session: &Session,
+    token_endpoint: &Endpoint,
+    lock: Session::Lock,
+    stored: TokenSet,
+) -> Result<(Session::Lock, AccessToken), AppError>
+where
+    Session: SessionRepo + Clone + Send + Sync + 'static,
+    Endpoint: TokenEndpoint + Clone + Send + Sync + 'static,
+{
+    let refresh_token = stored.refresh_token.ok_or(AppError::NoSession)?;
     let session = session.clone();
     let token_endpoint = token_endpoint.clone();
-    // Its own task, so cancelling the caller can't drop the rotated tokens before they're saved.
     let refresh_and_save = tokio::spawn(async move {
         let now_ms = Utc::now().timestamp_millis();
         let refreshed = token_endpoint.refresh(&refresh_token, now_ms).await?;
@@ -57,7 +73,7 @@ where
             tokio::time::sleep(SAVE_RETRY_INTERVAL).await;
             saved = session.write_tokens(&lock, &refreshed, now_ms);
         }
-        saved.map(|()| refreshed.access_token)
+        saved.map(|()| (lock, refreshed.access_token))
     });
     refresh_and_save
         .await

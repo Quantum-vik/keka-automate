@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{Datelike as _, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
+use chrono::{Datelike as _, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta, Weekday};
 use serde::Serialize;
 
 use crate::attendance::TodayState;
@@ -14,6 +14,32 @@ const CATCH_UP_AFTER: TimeDelta = TimeDelta::minutes(2);
 pub enum PunchAction {
     In,
     Out,
+}
+
+impl PunchAction {
+    // Keka's `punchStatus`: 0 = In, 1 = Out.
+    #[must_use]
+    pub const fn keka_punch_status(self) -> i64 {
+        match self {
+            Self::In => 0,
+            Self::Out => 1,
+        }
+    }
+}
+
+impl fmt::Display for PunchAction {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::In => "in",
+            Self::Out => "out",
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PunchMode {
+    Scheduled,
+    Manual,
 }
 
 // A `None` time parsed but isn't a clock time (`25:00`); 1.0.24 then lets every punch through.
@@ -32,6 +58,20 @@ impl WorkSchedule {
             out_time: read_clock_setting(out_setting, (18, 0)),
         }
     }
+
+    #[must_use]
+    pub fn due_time(&self, action: PunchAction) -> Option<NaiveTime> {
+        match action {
+            PunchAction::In => self.in_time,
+            PunchAction::Out => self.out_time,
+        }
+    }
+
+    #[must_use]
+    pub fn is_catch_up(&self, action: PunchAction, now: NaiveDateTime) -> bool {
+        self.due_time(action)
+            .is_some_and(|due_time| now.time() - due_time > CATCH_UP_AFTER)
+    }
 }
 
 fn read_clock_setting(setting: Option<&str>, default: (i64, i64)) -> Option<NaiveTime> {
@@ -48,6 +88,14 @@ pub struct PunchGates {
     pub schedule: WorkSchedule,
     pub is_paused: bool,
     pub time_off: Vec<TimeOff>,
+}
+
+impl PunchGates {
+    #[must_use]
+    pub fn find_time_off_on(&self, day: NaiveDate) -> Option<&TimeOff> {
+        let day = day.format("%Y-%m-%d").to_string();
+        self.time_off.iter().find(|entry| entry.date == day)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +138,7 @@ impl fmt::Display for SkipReason {
             }
             Self::BeforeOutTime(time) => write!(
                 formatter,
-                "it's before {}, so it was an earlier day's clock-out",
+                "it's before {}, so it was an earlier day's clock-out — check that day in Keka",
                 hours_minutes(time)
             ),
             Self::AlreadyClockedIn => formatter.write_str("already clocked in"),
@@ -121,44 +169,57 @@ pub fn decide_scheduled_punch(
     gates: &PunchGates,
     keka_state: Option<TodayState>,
 ) -> PunchDecision {
-    let skip = |reason| PunchDecision {
-        outcome: PunchOutcome::Skip(reason),
-        is_catch_up: false,
-    };
-    if gates.is_paused {
-        return skip(SkipReason::Paused);
+    if let Some(reason) = find_local_skip(action, PunchMode::Scheduled, started_at, gates) {
+        return PunchDecision {
+            outcome: PunchOutcome::Skip(reason),
+            is_catch_up: false,
+        };
     }
-    let today = started_at.date().format("%Y-%m-%d").to_string();
-    if let Some(time_off) = gates.time_off.iter().find(|entry| entry.date == today) {
-        return skip(SkipReason::TimeOff(time_off.kind));
-    }
-    if let Err(reason) = check_scheduled_window(action, started_at, gates.schedule) {
-        return skip(reason);
-    }
-    let due_time = match action {
-        PunchAction::In => gates.schedule.in_time,
-        PunchAction::Out => gates.schedule.out_time,
-    };
-    let is_catch_up =
-        due_time.is_some_and(|due_time| started_at.time() - due_time > CATCH_UP_AFTER);
-    let outcome = match (action, keka_state) {
-        (_, None) => PunchOutcome::KekaStateUnknown,
-        (PunchAction::In, Some(TodayState::ClockedIn)) => {
-            PunchOutcome::Skip(SkipReason::AlreadyClockedIn)
+    let outcome = match keka_state {
+        None => PunchOutcome::KekaStateUnknown,
+        Some(state) => {
+            find_keka_skip(action, state).map_or(PunchOutcome::Punch, PunchOutcome::Skip)
         }
-        (PunchAction::Out, Some(TodayState::ClockedOut | TodayState::NotStarted)) => {
-            PunchOutcome::Skip(SkipReason::NotClockedIn)
-        }
-        _ => PunchOutcome::Punch,
     };
     PunchDecision {
         outcome,
-        is_catch_up,
+        is_catch_up: gates.schedule.is_catch_up(action, started_at),
+    }
+}
+
+// 1.0.24 checks pause and time off on every run, the app's buttons too.
+#[must_use]
+pub fn find_local_skip(
+    action: PunchAction,
+    mode: PunchMode,
+    now: NaiveDateTime,
+    gates: &PunchGates,
+) -> Option<SkipReason> {
+    if gates.is_paused {
+        return Some(SkipReason::Paused);
+    }
+    if let Some(time_off) = gates.find_time_off_on(now.date()) {
+        return Some(SkipReason::TimeOff(time_off.kind));
+    }
+    match mode {
+        PunchMode::Scheduled => check_scheduled_window(action, now, gates.schedule).err(),
+        PunchMode::Manual => None,
+    }
+}
+
+#[must_use]
+pub fn find_keka_skip(action: PunchAction, keka_state: TodayState) -> Option<SkipReason> {
+    match (action, keka_state) {
+        (PunchAction::In, TodayState::ClockedIn) => Some(SkipReason::AlreadyClockedIn),
+        (PunchAction::Out, TodayState::ClockedOut | TodayState::NotStarted) => {
+            Some(SkipReason::NotClockedIn)
+        }
+        _ => None,
     }
 }
 
 // 1.0.24's `scheduled_punch_window`; an overnight or unparsable schedule lets every punch through.
-fn check_scheduled_window(
+pub fn check_scheduled_window(
     action: PunchAction,
     now: NaiveDateTime,
     schedule: WorkSchedule,

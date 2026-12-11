@@ -6,14 +6,16 @@ use chrono::NaiveDateTime;
 use keka_app::AppError;
 use keka_app::ports::KekaApi;
 use keka_domain::attendance::{CaptureScheme, DaySummary};
+use keka_domain::punch::PunchAction;
 use keka_domain::session::AccessToken;
 use reqwest::header::{HeaderMap, HeaderValue, ORIGIN, REFERER};
-use reqwest::{Client, StatusCode, Url, redirect};
+use reqwest::{Client, Response, StatusCode, Url, redirect};
 use serde::de::DeserializeOwned;
 use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, timeout};
+use url::Host;
 
-use super::dto::ApiResponse;
+use super::dto::{ApiResponse, WebClockInRequest};
 use crate::store::session_file::read_session;
 
 const CHROME_USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \
@@ -24,13 +26,16 @@ const NETWORK_WAIT: Duration = Duration::from_mins(2);
 const NETWORK_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 const TOKEN_WAIT: Duration = Duration::from_mins(45);
 const TOKEN_REREAD_INTERVAL: Duration = Duration::from_mins(1);
+// Keka's clock-in body is inferred, not captured: the POST goes only to a loopback server.
+const IS_WEB_CLOCK_IN_REQUEST_CONFIRMED: bool = false;
 
-// Read-only: it never refreshes a token and never writes `session.json`.
+// It never refreshes a token and never writes `session.json`.
 #[derive(Debug)]
 pub struct KekaClient {
     http: Client,
     tenant_origin: String,
     tenant_address: String,
+    is_tenant_on_this_machine: bool,
     data_dir: PathBuf,
     token_wait_deadline: Instant,
 }
@@ -43,9 +48,16 @@ impl KekaClient {
             .port_or_known_default()
             .ok_or_else(invalid_tenant_url)?;
         let tenant_origin = tenant_url.origin().ascii_serialization();
+        // By address only: a name could resolve anywhere.
+        let is_tenant_on_this_machine = match tenant_url.host() {
+            Some(Host::Ipv4(address)) => address.is_loopback(),
+            Some(Host::Ipv6(address)) => address.is_loopback(),
+            _ => false,
+        };
         Ok(Self {
             http: build_http_client(&tenant_origin)?,
             tenant_address: format!("{host}:{port}"),
+            is_tenant_on_this_machine,
             tenant_origin,
             data_dir: data_dir.to_owned(),
             token_wait_deadline: Instant::now() + TOKEN_WAIT,
@@ -55,6 +67,15 @@ impl KekaClient {
     #[must_use]
     pub fn tenant_origin(&self) -> &str {
         &self.tenant_origin
+    }
+
+    // A punch takes its token from `obtain_access_token`; a 401 then fails the attempt at once.
+    #[must_use]
+    pub fn without_token_wait(self) -> Self {
+        Self {
+            token_wait_deadline: Instant::now(),
+            ..self
+        }
     }
 
     // No lock: this client only reads, and 1.0.24 replaces the file atomically.
@@ -110,21 +131,7 @@ impl KekaClient {
             .send()
             .await
             .map_err(|error| describe_network_error(&error))?;
-        match response.status() {
-            StatusCode::UNAUTHORIZED => return Err(AppError::Unauthorized),
-            StatusCode::FORBIDDEN => return Err(AppError::Forbidden),
-            StatusCode::TOO_MANY_REQUESTS => return Err(AppError::RateLimited),
-            status if status.is_server_error() => {
-                return Err(AppError::Unavailable(format!("HTTP {}", status.as_u16())));
-            }
-            status if !status.is_success() => {
-                return Err(AppError::UnexpectedShape(format!(
-                    "HTTP {} from {endpoint}",
-                    status.as_u16()
-                )));
-            }
-            _ => {}
-        }
+        let response = check_status(response, endpoint)?;
         let body = response
             .bytes()
             .await
@@ -142,6 +149,22 @@ impl KekaClient {
                 "{endpoint} has an unknown shape"
             ))),
         }
+    }
+}
+
+fn check_status(response: Response, endpoint: &str) -> Result<Response, AppError> {
+    match response.status() {
+        StatusCode::UNAUTHORIZED => Err(AppError::Unauthorized),
+        StatusCode::FORBIDDEN => Err(AppError::Forbidden),
+        StatusCode::TOO_MANY_REQUESTS => Err(AppError::RateLimited),
+        status if status.is_server_error() => {
+            Err(AppError::Unavailable(format!("HTTP {}", status.as_u16())))
+        }
+        status if !status.is_success() => Err(AppError::UnexpectedShape(format!(
+            "HTTP {} from {endpoint}",
+            status.as_u16()
+        ))),
+        _ => Ok(response),
     }
 }
 
@@ -233,6 +256,31 @@ impl KekaApi for KekaClient {
     // Keka's page stores it in unix ms.
     fn read_access_token_expiry_ms(&self) -> Option<i64> {
         self.read_tenant_storage_item("expires_at")?.parse().ok()
+    }
+
+    fn ensure_web_clock_in_allowed(&self) -> Result<(), AppError> {
+        if IS_WEB_CLOCK_IN_REQUEST_CONFIRMED || self.is_tenant_on_this_machine {
+            Ok(())
+        } else {
+            Err(AppError::ClockInRequestUnconfirmed)
+        }
+    }
+
+    async fn send_web_clock_in(
+        &self,
+        action: PunchAction,
+        punched_at: NaiveDateTime,
+    ) -> Result<(), AppError> {
+        self.ensure_web_clock_in_allowed()?;
+        let response = self
+            .http
+            .post(format!("{}{API_PATH}webclockin", self.tenant_origin))
+            .bearer_auth(self.read_access_token()?.as_str())
+            .json(&WebClockInRequest::new(action, punched_at))
+            .send()
+            .await
+            .map_err(|error| describe_network_error(&error))?;
+        check_status(response, "webclockin").map(drop)
     }
 }
 

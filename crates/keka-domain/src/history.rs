@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::punch::PunchAction;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HistoryEntry {
     #[serde(rename = "ts")]
@@ -17,4 +19,13 @@ pub enum HistoryKind {
     In,
     Out,
     Info,
+}
+
+impl From<PunchAction> for HistoryKind {
+    fn from(action: PunchAction) -> Self {
+        match action {
+            PunchAction::In => Self::In,
+            PunchAction::Out => Self::Out,
+        }
+    }
 }

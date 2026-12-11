@@ -446,7 +446,7 @@ only the files listed under **Kept**. Git history keeps the rest, and 1.0.24 sta
 | Packaging | `packaging/` (Nuitka, AppImage, DMG, icons, signing, native-window check, RPM), `build-rpm.sh` | Replaced by Rust packaging (Phase 10) |
 | Swift client | `macos/`, `--serve`, `sidecar.json`, `Auto-Keka-macos-native.dmg` | Rune is native on macOS |
 | CI | Python jobs in `.github/workflows/ci.yml` (tests, installer, `macos-client`), the Python and `macos-native` jobs in `release.yml`, `.github/scripts/smoke.py` | `rust.yml` and the Rust release job replace them |
-| Fixture generator | `fixtures/gen_fixtures.py` | It imports `license.py`; the generated fixtures stay |
+| Fixture generators | `fixtures/gen_fixtures.py`, `fixtures/gen_schedule_fixtures.py` | They run 1.0.24's Python to record the expected data; the recorded fixtures stay |
 | Plan | `RUST_PLAN.md` | Done; the 2.0 LLD records the design |
 | `.gitignore` | Python, Nuitka and Swift entries | Nothing left to ignore |
 | Local only (untracked) | `logs/`, old `Auto-Keka*.AppImage.bak` copies, Chromium builds in `…/Auto-Keka/ms-playwright` other than the one Chrome for Testing build 2.0 uses | Disk clean-up on this machine |

@@ -1,7 +1,9 @@
 use chrono::{NaiveDate, NaiveDateTime};
 use serde::{Deserialize, Serialize};
 
-const PUNCH_STATUS_IN: i64 = 0;
+use crate::punch::PunchAction;
+
+const PUNCH_STATUS_IN: i64 = PunchAction::In.keka_punch_status();
 
 // Every field may be null, so one odd row never makes the whole summary unreadable.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

@@ -186,17 +186,6 @@ impl UiState {
         if let Some(index) = self.running.iter().position(|running| running == command) {
             self.running.remove(index);
         }
-        let mut tell = |text: String, is_error: bool| {
-            let is_toast = choose_screen(self) == Screen::Main;
-            if is_toast {
-                tx.wake_after(Duration::from_secs_f64(TOAST_SECONDS));
-            }
-            self.notice = Some(Notice {
-                text,
-                is_error,
-                hides_at: is_toast.then(|| tx.clock() + TOAST_SECONDS),
-            });
-        };
         match outcome {
             Outcome::Done => {
                 if matches!(command, Command::SaveTenantUrl(_))
@@ -205,15 +194,31 @@ impl UiState {
                     self.onboarding_step = OnboardingStep::SignIn;
                 }
             }
-            Outcome::Notice(text) => tell(text, false),
-            Outcome::Failed(text) => tell(text, true),
+            Outcome::Notice(text) => {
+                let is_onboarding_done = matches!(command, Command::ApplySchedule { .. })
+                    && self.onboarding_step == OnboardingStep::Schedule;
+                if is_onboarding_done {
+                    self.onboarding_step = OnboardingStep::AllSet;
+                } else {
+                    self.show_notice(text, false, tx);
+                }
+            }
+            Outcome::Punched(action) => {
+                let (today, told) = match action {
+                    PunchAction::In => (TodayState::ClockedIn, "Clocked in"),
+                    PunchAction::Out => (TodayState::ClockedOut, "Clocked out"),
+                };
+                self.keka_today = Some(today);
+                self.show_notice(told.to_owned(), false, tx);
+            }
+            Outcome::Failed(text) => self.show_notice(text, true, tx),
             Outcome::ReadToday(today) => {
                 self.keka_today = Some(today);
                 self.needs_sign_in = false;
             }
             Outcome::NeedsSignIn => self.needs_sign_in = true,
             Outcome::SignedIn => {
-                tell("Signed in to Keka".to_owned(), false);
+                self.show_notice("Signed in to Keka".to_owned(), false, tx);
                 self.needs_sign_in = false;
                 if self.onboarding_step == OnboardingStep::SignIn {
                     self.onboarding_step = OnboardingStep::Schedule;
@@ -223,6 +228,18 @@ impl UiState {
                 }
             }
         }
+    }
+
+    fn show_notice(&mut self, text: String, is_error: bool, tx: &mut Tx) {
+        let is_toast = choose_screen(self) == Screen::Main;
+        if is_toast {
+            tx.wake_after(Duration::from_secs_f64(TOAST_SECONDS));
+        }
+        self.notice = Some(Notice {
+            text,
+            is_error,
+            hides_at: is_toast.then(|| tx.clock() + TOAST_SECONDS),
+        });
     }
 
     // Arriving at a gate starts its work: Setup downloads the browser, the dashboard asks Keka.

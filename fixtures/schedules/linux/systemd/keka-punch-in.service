@@ -1,0 +1,9 @@
+# Written by Auto-Keka — re-apply the schedule from the app instead of editing.
+[Unit]
+Description=Auto-Keka clock-in
+
+[Service]
+Type=oneshot
+ExecStart="/home/user/Apps 100%%/Auto-Keka $$HOME.AppImage" "--punch" "in" "--scheduled"
+StandardOutput=append:/home/user/.local/share/Auto-Keka/logs/cron.log
+StandardError=append:/home/user/.local/share/Auto-Keka/logs/cron.log

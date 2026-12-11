@@ -100,6 +100,7 @@ would have punched at 11:35.
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | CLI flags      | `--punch in\|out [--scheduled]`, `--check`, `--version`, `--app-path`, `--machine-id`, `--help`                                                                                   |
 | Exit codes     | 0 ok, 1 retryable failure, 2 needs the user (sign in again)                                                                                                                        |
+| CLI arguments  | 2.0 change: a positional argument (`Auto-Keka foo`) exits 2 instead of opening the window; nothing launches the app with arguments, and a typo in a headless run must not open a window that hangs |
 | Data dir       | Linux `$XDG_DATA_HOME\|~/.local/share/Auto-Keka`, macOS `~/Library/Application Support/Auto-Keka`, Windows `%APPDATA%\Auto-Keka`                                                  |
 | Files          | `.env` keys, `history.jsonl` lines `{ts,time,date,kind,msg}`, `timeoff.json`, `paused.flag`, `failure_dismissed`, `license.key`, `remote_token`                                   |
 | `session.json` | Stays in Playwright storage-state format (`cookies[]`, `origins[].localStorage[]`). Only one writer at a time, under `session.lock`, so 1.0.24 can still read it after a rollback |
@@ -120,9 +121,9 @@ Four crates, one per layer. Cargo's dependency graph enforces the split.
 | `auto-keka`   | Presentation + wiring         | CLI, Rune window, phone server, `wiring.rs` (the one place that builds live adapters)           | (top layer)                              |
 
 - **Ports.** `keka-app/src/ports.rs` declares `KekaApi`, `TokenEndpoint`, `SignIn`, `SessionRepo`, `SettingsRepo`,
-  `HistoryRepo`, `TimeoffRepo`, `PauseRepo`, `LicenseRepo`, `Scheduler`, `Notifier`, `Clock`, `UpdateSource`, and a
-  `Ports` bundle with one associated type each. Services are generic over `P: Ports` (static dispatch, no
-  `async-trait`); port methods return `impl Future + Send`. `keka-infra` implements them for real; tests use in-memory
+  `HistoryRepo`, `TimeoffRepo`, `PauseRepo`, `LicenseRepo`, `Scheduler`, `Notifier`, `Clock`, `UpdateSource`. A service
+  takes only the ports it uses, as plain generics or one small struct of them (e.g. `PunchServices`); there is no
+  global `Ports` bundle (static dispatch, no `async-trait`). Port methods return `impl Future + Send`. `keka-infra` implements them for real; tests use in-memory
   fakes.
 - **Data services.** One repository per file (`session.json`, `.env`, `history.jsonl`, `timeoff.json`, `paused.flag`,
   `license.key`, `remote_token`). All share one atomic writer (`.tmp` + rename, 0600) and `session.lock`.
@@ -221,6 +222,7 @@ ui/
 | Errors       | One `thiserror` enum per crate, `Error + Send + Sync`; `anyhow` only in the binary; no `unwrap` / `expect` outside tests        | C-GOOD-ERR                       |
 | Traits       | `Debug` on every public type; tokens get a redacted hand-written `Debug`; serde only on stored or sent types                  | C-COMMON-TRAITS, C-DEBUG, C-SERDE |
 | Comments     | **No redundant or directional comments.** No comment that restates the code, points to a phase or later work, or is a to-do / `ponytail:` note. A comment only says *why*, where the code alone would mislead someone debugging it (a Keka or 1.0.24 quirk, a security reason). Crate docs: one short paragraph in each `lib.rs`; no doc comment is required on other items | Team rule; C-CRATE-DOC |
+| Tests        | **Lean tests**: one test per behaviour, not per function or input. A new case first extends its neighbour (a table row, then an assertion, then a fixture variant); a new test function only for a behaviour nothing reaches. No tests for constants, defaults, library behaviour or log wording. Always tested: anything that can lose data or change the user's schedules, contract outputs (job names, exit codes, `session.json` shape), security boundaries | Team rule (`lean-tests`) |
 | CI gate      | `CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features`, `cargo fmt --all --check`, `cargo test --workspace`    | Clippy book (Cargo 1.97+)        |
 
 ```toml
@@ -333,7 +335,8 @@ while the rest is built.
 - **Chrome for Testing 159.0.8154.59**, pinned with a SHA-256 per platform zip (Google publishes none), checked before
   unpacking. It lives in `ms-playwright/cft-<version>`, never `chromium-*`, because 1.0.24's Playwright deletes
   `chromium-*` folders it doesn't own. On Linux it runs without Chrome's sandbox, as 1.0.24's Playwright does
-  (Ubuntu 24.04's AppArmor blocks it). `chromiumoxide` logs are capped at `warn`: its debug output can carry tokens.
+  (Ubuntu 24.04's AppArmor blocks it). `chromiumoxide` logs are hard-capped at `error` in `logging.rs`'s `start_logging`, which every entry point uses:
+  its debug output can carry tokens.
 - **Password fallback (only if open decision 5 says so):** headless Continue with Password with the `.env`
   credentials, captcha OCR (screenshot → threshold 230 → 4× scale → `tesseract --psm 7 --oem 1`, A–Z0–9,
   5 characters, up to 12 tries); an OTP prompt gives exit 2.
@@ -376,7 +379,9 @@ while the rest is built.
   - systemd user units (`Persistent=true`, `enable-linger`) with a cron fallback;
   - launchd plists;
   - `schtasks`;
-  - autostart via `rune::login_item` or the same files as today.
+  - autostart: the same files and registry value as 1.0.24 (not `rune::login_item`, whose entry names differ and would
+    break upgrade and rollback).
+- Repairing missing schedules happens when the window starts, as in 1.0.24, not in `--check`.
 - **Exit:** on each OS in CI, `install` writes jobs that call the binary with the contract flags. Re-running replaces
   them in place.
 
@@ -446,7 +451,7 @@ only the files listed under **Kept**. Git history keeps the rest, and 1.0.24 sta
 | Packaging | `packaging/` (Nuitka, AppImage, DMG, icons, signing, native-window check, RPM), `build-rpm.sh` | Replaced by Rust packaging (Phase 10) |
 | Swift client | `macos/`, `--serve`, `sidecar.json`, `Auto-Keka-macos-native.dmg` | Rune is native on macOS |
 | CI | Python jobs in `.github/workflows/ci.yml` (tests, installer, `macos-client`), the Python and `macos-native` jobs in `release.yml`, `.github/scripts/smoke.py` | `rust.yml` and the Rust release job replace them |
-| Fixture generator | `fixtures/gen_fixtures.py` | It imports `license.py`; the generated fixtures stay |
+| Fixture generators | `fixtures/gen_fixtures.py`, `fixtures/gen_schedule_fixtures.py` | They run 1.0.24's Python to record the expected data; the recorded fixtures stay |
 | Plan | `RUST_PLAN.md` | Done; the 2.0 LLD records the design |
 | `.gitignore` | Python, Nuitka and Swift entries | Nothing left to ignore |
 | Local only (untracked) | `logs/`, old `Auto-Keka*.AppImage.bak` copies, Chromium builds in `…/Auto-Keka/ms-playwright` other than the one Chrome for Testing build 2.0 uses | Disk clean-up on this machine |
@@ -477,7 +482,8 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | `chrono` | 0.4.46 | domain, app, infra | local time (tenant URLs use `reqwest::Url`) |
 | `tracing`, `tracing-subscriber`, `file-rotate` | 0.1.44, 0.3.23, 0.9.0 | app, infra, bin | logs, 1 MB × 3 rotation |
 | `notify-rust` | 4.19.0 | infra | notifications from timer runs |
-| `clap`, `axum`, `tokio-stream` | 4.6.10, 0.8.9, 0.3.34, 0.1.19 | bin | CLI, phone server, SSE |
+| `clap` (derive) | 4.6.10 | bin | CLI |
+| `axum`, `tokio-stream` | 0.8.9, 0.1.19 | bin | phone server, SSE (Phase 8, on hold) |
 | `rand`, `subtle`, `qrcode` | 0.10.5, 2.6.1, 0.15.0 | bin | remote token, constant-time check, QR |
 | `rune` | git `bf4d064` | bin | window, tray, single instance, headless UI tests |
 | dev: `wiremock`, `assert_cmd` | 0.6.5, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |
@@ -505,8 +511,8 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
 - [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
 - [ ] Phase 5 — Browser sign-in (done locally; real sign-in 11 Dec: tokens + expires_at captured, summary 200, refresh rotated, 1.0.24 loads the page; second sign-in method still to try)
-- [ ] Phase 6 — Punch engine
-- [ ] Phase 7 — CLI, watchdog, schedules
+- [ ] Phase 6 — Punch engine (code done locally; real punch blocked until the U1 capture on Mon 14 Dec)
+- [ ] Phase 7 — CLI, watchdog, schedules (code done locally; jobs match 1.0.24 byte for byte; real install tested on the VMs in Phase 10)
 - [ ] Phase 8 — Phone server (on hold)
 - [ ] Phase 9 — Rune UI
 - [ ] Phase 10 — Packaging and release

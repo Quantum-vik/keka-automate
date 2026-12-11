@@ -1,0 +1,11 @@
+# Written by Auto-Keka — re-apply the schedule from the app instead of editing.
+[Unit]
+Description=Auto-Keka clock-out schedule
+
+[Timer]
+OnCalendar=Mon..Fri 18:30
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+# Written by Auto-Keka — re-apply the schedule from the app instead of editing.
+[Unit]
+Description=Auto-Keka sign-in watchdog schedule
+
+[Timer]
+OnCalendar=*-*-* 00/6:00
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

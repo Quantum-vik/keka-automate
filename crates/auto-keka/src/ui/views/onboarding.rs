@@ -130,20 +130,25 @@ fn schedule_step(state: &UiState, theme: &Theme, page: El) -> El {
         theme,
     ))
     .child(schedule_fields(state, theme, theme::FIRST_RUN_FIELD_HEIGHT))
-    .child(show_disabled(
-        primary_button(
-            theme,
-            "finish-setup",
-            "Finish setup",
-            |state: &mut UiState| {
-                state.send(Command::ApplySchedule {
-                    in_time: state.in_time.text.clone(),
-                    out_time: state.out_time.text.clone(),
-                });
-            },
-        )
-        .w_full(),
-    ))
+    .child(schedule_button(state, theme, "finish-setup", "Finish setup").w_full())
+}
+
+pub fn schedule_button(state: &UiState, theme: &Theme, key: &str, label: &str) -> El {
+    let button = primary_button(theme, key, label, |state: &mut UiState| {
+        state.send(Command::ApplySchedule {
+            in_time: state.in_time.text.clone(),
+            out_time: state.out_time.text.clone(),
+        });
+    });
+    let is_applying = state
+        .running
+        .iter()
+        .any(|command| matches!(command, Command::ApplySchedule { .. }));
+    if is_applying {
+        show_disabled(button)
+    } else {
+        button
+    }
 }
 
 pub fn schedule_fields(state: &UiState, theme: &Theme, height: f32) -> El {
@@ -203,6 +208,7 @@ fn all_set_step(theme: &Theme, page: El) -> El {
                 "Open dashboard",
                 |state: &mut UiState| {
                     state.onboarding_step = OnboardingStep::Account;
+                    state.send(Command::Refresh);
                 },
             )
             .w_full(),

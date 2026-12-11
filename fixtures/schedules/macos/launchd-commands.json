@@ -1,0 +1,53 @@
+[
+  {
+    "argv": [
+      "launchctl",
+      "bootout",
+      "gui/501/com.keka.punchin"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "bootstrap",
+      "gui/501",
+      "/Library/LaunchAgents/com.keka.punchin.plist"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "bootout",
+      "gui/501/com.keka.punchout"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "bootstrap",
+      "gui/501",
+      "/Library/LaunchAgents/com.keka.punchout.plist"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "bootout",
+      "gui/501/com.keka.reauth"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "bootstrap",
+      "gui/501",
+      "/Library/LaunchAgents/com.keka.reauth.plist"
+    ],
+    "stdin": null
+  }
+]

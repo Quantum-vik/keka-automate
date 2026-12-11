@@ -10,10 +10,13 @@ keka-domain.workspace = true
 keka-infra.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
+clap.workspace = true
 rune.workspace = true
 rune-kit.workspace = true
-url.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

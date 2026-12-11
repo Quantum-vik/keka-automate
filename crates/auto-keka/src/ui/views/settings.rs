@@ -2,7 +2,7 @@ use chrono::NaiveDate;
 use keka_domain::time_off::{TimeOff, TimeOffKind};
 use rune::{El, ScrollSpec, TextStyle, col, el, row, text};
 
-use super::onboarding::schedule_fields;
+use super::onboarding::{schedule_button, schedule_fields};
 use super::titlebar::TITLEBAR_HEIGHT;
 use crate::ui::commands::Command;
 use crate::ui::state::{Status, UiState};
@@ -152,22 +152,12 @@ fn account_section(state: &UiState, status: &Status, theme: &Theme) -> El {
 fn schedule_section(state: &UiState, theme: &Theme) -> El {
     section(theme, "settings-schedule", "Schedule, Monday to Friday")
         .child(schedule_fields(state, theme, theme::FIELD_HEIGHT))
-        .child(
-            row()
-                .w_full()
-                .justify_end()
-                .child(show_disabled(primary_button(
-                    theme,
-                    "settings-save-schedule",
-                    "Save & apply schedule",
-                    |state: &mut UiState| {
-                        state.send(Command::ApplySchedule {
-                            in_time: state.in_time.text.clone(),
-                            out_time: state.out_time.text.clone(),
-                        });
-                    },
-                ))),
-        )
+        .child(row().w_full().justify_end().child(schedule_button(
+            state,
+            theme,
+            "settings-save-schedule",
+            "Save & apply schedule",
+        )))
 }
 
 fn time_off_section(state: &UiState, status: &Status, theme: &Theme) -> El {

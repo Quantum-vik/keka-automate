@@ -1,8 +1,9 @@
 use std::fmt::Write as _;
 use std::fs;
 use std::future::{Future, ready};
+use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use chrono::NaiveDateTime;
 use keka_app::AppError;
@@ -10,7 +11,11 @@ use keka_domain::attendance::TodayState;
 use keka_domain::punch::PunchAction;
 use keka_domain::time_off::{TimeOff, TimeOffKind};
 use keka_infra::browser::SignInError;
-use keka_infra::store::{self, env_file::read_env_file};
+use keka_infra::os::scheduler::{CommandOutput, CommandRunner, OsScheduler, UserSession};
+use keka_infra::store::{
+    self,
+    env_file::{read_env_file, update_env_file},
+};
 use rune::{Color, Env, Runtime, TextEdit};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
@@ -125,7 +130,14 @@ fn a_click_sends_its_command_unless_the_button_is_off() {
             Some(Command::SaveTenantUrl("https://acme.keka.com".to_owned())),
         ),
         ("onboarding-sign-in", "sign-in", Some(Command::SignIn)),
-        ("onboarding-schedule", "finish-setup", None),
+        (
+            "onboarding-schedule",
+            "finish-setup",
+            Some(Command::ApplySchedule {
+                in_time: "09:00".to_owned(),
+                out_time: "18:00".to_owned(),
+            }),
+        ),
         ("main", "clock-in", Some(Command::Punch(PunchAction::In))),
         ("main", "clock-out", Some(Command::Punch(PunchAction::Out))),
         ("main", "refresh", Some(Command::Refresh)),
@@ -143,7 +155,14 @@ fn a_click_sends_its_command_unless_the_button_is_off() {
             "time-off-remove-2026-12-11",
             Some(Command::RemoveTimeOff("2026-12-11".to_owned())),
         ),
-        ("settings", "settings-save-schedule", None),
+        (
+            "settings",
+            "settings-save-schedule",
+            Some(Command::ApplySchedule {
+                in_time: "09:00".to_owned(),
+                out_time: "18:00".to_owned(),
+            }),
+        ),
     ];
     for (scene, key, expected) in rows {
         let mut state = scene_state(scene);
@@ -309,24 +328,83 @@ impl Keka for FakeKeka {
     ) -> impl Future<Output = Result<TodayState, AppError>> {
         ready(Err(AppError::Unauthorized))
     }
+
+    // The engine's own answer for a real tenant until the clock-in request is captured.
+    fn punch(
+        &self,
+        _data_dir: &Path,
+        _action: PunchAction,
+    ) -> impl Future<Output = anyhow::Result<()>> {
+        ready(Err(AppError::ClockInRequestUnconfirmed.into()))
+    }
 }
 
-fn run_commands(data_dir: &Path, commands: Vec<Command>) -> (Vec<Outcome>, Vec<String>) {
-    let services = Services {
+#[derive(Clone, Default)]
+struct FakeRunner {
+    commands: Arc<Mutex<Vec<String>>>,
+}
+
+impl CommandRunner for FakeRunner {
+    fn run(&self, argv: &[&str], _stdin: Option<&str>) -> io::Result<CommandOutput> {
+        self.commands.lock().unwrap().push(argv.join(" "));
+        Ok(CommandOutput {
+            is_success: true,
+            stdout: String::new(),
+            stderr: String::new(),
+        })
+    }
+}
+
+fn fake_services(data_dir: &Path) -> Services<FakeKeka, FakeRunner> {
+    let home_dir = data_dir.join("home");
+    Services {
         data_dir: data_dir.to_owned(),
         browsers_dir: data_dir.join("ms-playwright"),
         export_dir: data_dir.join("export"),
         keka: FakeKeka::default(),
-    };
+        scheduler: Some(OsScheduler {
+            runner: FakeRunner::default(),
+            app_path: data_dir.join("Auto-Keka.AppImage"),
+            logs_dir: data_dir.join("logs"),
+            systemd_user_dir: home_dir.join(".config/systemd/user"),
+            home_dir,
+            user: UserSession {
+                user_name: "tester".to_owned(),
+                user_id: "1000".to_owned(),
+                desktop_env: Vec::new(),
+                is_cron_forced: false,
+            },
+        }),
+    }
+}
+
+fn run_commands(services: &Services<FakeKeka, FakeRunner>, commands: Vec<Command>) -> Vec<Outcome> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let outcomes = commands
+    commands
         .into_iter()
         .map(|command| runtime.block_on(services.run_command(command, fixture_now())))
-        .collect();
-    (outcomes, services.keka.sign_ins.into_inner().unwrap())
+        .collect()
+}
+
+fn scheduler_commands(services: &Services<FakeKeka, FakeRunner>) -> Vec<String> {
+    services
+        .scheduler
+        .as_ref()
+        .unwrap()
+        .runner
+        .commands
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+fn is_schedule_written(data_dir: &Path) -> bool {
+    data_dir
+        .join("home/.config/systemd/user/keka-check.timer")
+        .is_file()
 }
 
 fn leave(date: &str) -> TimeOff {
@@ -343,6 +421,7 @@ fn name_outcome(outcome: &Outcome) -> &'static str {
         Outcome::Notice(_) => "notice",
         Outcome::Failed(_) => "failed",
         Outcome::ReadToday(_) => "read today",
+        Outcome::Punched(_) => "punched",
         Outcome::NeedsSignIn => "needs sign-in",
         Outcome::SignedIn => "signed in",
     }
@@ -356,18 +435,13 @@ fn commands_validate_then_change_only_their_data_folder() {
         in_time: in_time.to_owned(),
         out_time: "18:15".to_owned(),
     };
+    let tenant = |url: &str| Command::SaveTenantUrl(url.to_owned());
+    let add = |date: &str| Command::AddTimeOff(leave(date));
+    let remove = |date: &str| Command::RemoveTimeOff(date.to_owned());
     let rows = [
         ("sign-in before a tenant", Command::SignIn, "failed"),
-        (
-            "bad url",
-            Command::SaveTenantUrl("acme".to_owned()),
-            "failed",
-        ),
-        (
-            "url",
-            Command::SaveTenantUrl("https://acme.keka.com/".to_owned()),
-            "done",
-        ),
+        ("bad url", tenant("acme"), "failed"),
+        ("url", tenant("https://acme.keka.com/"), "done"),
         ("sign-in goes to the fake", Command::SignIn, "signed in"),
         (
             "a 401 asks for a sign-in",
@@ -377,26 +451,10 @@ fn commands_validate_then_change_only_their_data_folder() {
         ("punch", Command::Punch(PunchAction::In), "failed"),
         ("bad schedule", schedule("25:00"), "failed"),
         ("schedule", schedule("9:30"), "notice"),
-        (
-            "bad date",
-            Command::AddTimeOff(leave("2026-13-01")),
-            "failed",
-        ),
-        (
-            "time off",
-            Command::AddTimeOff(leave("2026-12-24")),
-            "notice",
-        ),
-        (
-            "second time off",
-            Command::AddTimeOff(leave("2026-12-31")),
-            "notice",
-        ),
-        (
-            "remove",
-            Command::RemoveTimeOff("2026-12-24".to_owned()),
-            "notice",
-        ),
+        ("bad date", add("2026-13-01"), "failed"),
+        ("time off", add("2026-12-24"), "notice"),
+        ("second time off", add("2026-12-31"), "notice"),
+        ("remove", remove("2026-12-24"), "notice"),
         ("pause", Command::Pause, "notice"),
         ("resume", Command::Resume, "notice"),
         (
@@ -407,12 +465,30 @@ fn commands_validate_then_change_only_their_data_folder() {
         ("dismiss nothing", Command::DismissFailure(1), "failed"),
         ("export", Command::ExportCsv, "notice"),
     ];
+    let services = fake_services(data_dir.path());
     let commands = rows.iter().map(|(_, command, _)| command.clone()).collect();
-    let (outcomes, sign_ins) = run_commands(data_dir.path(), commands);
+    let outcomes = run_commands(&services, commands);
     for ((id, _, expected), outcome) in rows.iter().zip(&outcomes) {
         assert_eq!(name_outcome(outcome), *expected, "{id}: {outcome:?}");
     }
-    assert_eq!(sign_ins, ["https://acme.keka.com"]);
+    assert_eq!(
+        *services.keka.sign_ins.lock().unwrap(),
+        ["https://acme.keka.com"]
+    );
+    assert_eq!(
+        outcomes[5],
+        Outcome::Failed("Clock-in failed: clock-in request not confirmed yet".to_owned())
+    );
+    assert!(
+        is_schedule_written(data_dir.path()),
+        "the fake runner's install wrote the timers"
+    );
+    assert!(
+        data_dir
+            .path()
+            .join("home/.config/autostart/auto-keka.desktop")
+            .is_file()
+    );
 
     let status = read_status(
         data_dir.path(),
@@ -432,9 +508,12 @@ fn commands_validate_then_change_only_their_data_folder() {
         store::read_license_key(data_dir.path()).is_none(),
         "a refused key is not saved"
     );
+    let env_file = read_env_file(data_dir.path()).unwrap();
+    assert_eq!(env_file.get("KEKA_OUT_TIME"), Some("18:15"));
     assert_eq!(
-        read_env_file(data_dir.path()).unwrap().get("KEKA_OUT_TIME"),
-        Some("18:15")
+        env_file.get("KEKA_ONBOARDED"),
+        Some("1"),
+        "set up in the same write"
     );
     assert!(
         data_dir
@@ -449,8 +528,8 @@ fn an_unreadable_time_off_file_is_never_overwritten() {
     let data_dir = tempfile::tempdir().unwrap();
     let time_off_file = data_dir.path().join("timeoff.json");
     fs::write(&time_off_file, "[{").unwrap();
-    let (outcomes, _) = run_commands(
-        data_dir.path(),
+    let outcomes = run_commands(
+        &fake_services(data_dir.path()),
         vec![
             Command::AddTimeOff(leave("2026-12-25")),
             Command::RemoveTimeOff("2026-12-31".to_owned()),
@@ -465,5 +544,32 @@ fn an_unreadable_time_off_file_is_never_overwritten() {
         fs::read_to_string(&time_off_file).unwrap(),
         "[{",
         "an unreadable file is kept"
+    );
+}
+
+#[test]
+fn the_window_adds_missing_jobs_back_only_after_setup() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let services = fake_services(data_dir.path());
+    let repair = || run_commands(&services, vec![Command::RepairSchedule]);
+    let times = [("KEKA_IN_TIME", "09:00"), ("KEKA_OUT_TIME", "18:00")];
+    update_env_file(data_dir.path(), &times).unwrap();
+
+    assert_eq!(repair(), [Outcome::Done]);
+    assert!(!is_schedule_written(data_dir.path()), "not before setup");
+
+    update_env_file(data_dir.path(), &[("KEKA_ONBOARDED", "1")]).unwrap();
+    assert_eq!(repair(), [Outcome::Done]);
+    assert!(
+        is_schedule_written(data_dir.path()),
+        "missing jobs come back"
+    );
+
+    let commands_run = scheduler_commands(&services).len();
+    repair();
+    assert_eq!(
+        scheduler_commands(&services).len(),
+        commands_run,
+        "present jobs are left alone"
     );
 }

@@ -4,27 +4,31 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use chrono::{Local, NaiveDateTime, NaiveTime};
+use chrono::{Local, NaiveDateTime};
 use keka_app::AppError;
 use keka_app::auth::{RefreshPolicy, obtain_access_token};
-use keka_app::ports::KekaApi as _;
+use keka_app::ports::SettingsRepo;
+use keka_app::ports::{KekaApi as _, Scheduler as _};
+use keka_app::schedule::apply_schedule;
 use keka_domain::attendance::{TodayState, find_day};
 use keka_domain::history::{HistoryEntry, HistoryKind};
 use keka_domain::license::{PUBLIC_KEY, verify_license_key};
-use keka_domain::punch::PunchAction;
+use keka_domain::punch::{PunchAction, PunchMode, WorkSchedule};
 use keka_domain::stats::{find_last_punch_failure, write_history_csv};
 use keka_domain::time_off::{TimeOff, is_valid_date};
 use keka_infra::browser::SignInError;
 use keka_infra::browser::chrome_for_testing::ensure_chrome_for_testing;
 use keka_infra::browser::signin::{BrowserWindow, sign_in_with_keka};
 use keka_infra::keka::{KEKA_TOKEN_URL, KekaClient, TokenClient};
+use keka_infra::os::SystemClock;
 use keka_infra::os::machine_id::read_machine_id;
+use keka_infra::os::scheduler::{CommandRunner, OsScheduler};
 use keka_infra::store::atomic::write_file_atomically;
 use keka_infra::store::env_file::{read_env_file, update_env_file};
 use keka_infra::store::history_file::{append_history_entry, read_history};
 use keka_infra::store::session_file::TenantSession;
 use keka_infra::store::time_off_file::{read_time_off_strict, write_time_off};
-use keka_infra::store::{self};
+use keka_infra::store::{self, DataDirFiles};
 use rune::AppHandle;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::unbounded_channel;
@@ -32,6 +36,7 @@ use url::Url;
 
 use super::commands::{Command, CommandSender, Outcome};
 use super::state::{UiState, read_status};
+use crate::cli::connect_punch_services;
 
 const KEKA_ANSWER_LIMIT: Duration = Duration::from_mins(1);
 const ALL_HISTORY: usize = usize::MAX;
@@ -53,12 +58,23 @@ pub trait Keka: Send + Sync + 'static {
         data_dir: &Path,
         now: NaiveDateTime,
     ) -> impl Future<Output = Result<TodayState, AppError>> + Send;
+    fn punch(
+        &self,
+        data_dir: &Path,
+        action: PunchAction,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
 #[derive(Debug)]
 pub struct LiveKeka;
 
 impl Keka for LiveKeka {
+    async fn punch(&self, data_dir: &Path, action: PunchAction) -> anyhow::Result<()> {
+        let services = connect_punch_services(data_dir.to_owned())?;
+        services.run_punch(action, PunchMode::Manual).await?;
+        Ok(())
+    }
+
     async fn install_browser(&self, browsers_dir: &Path) -> Result<(), SignInError> {
         ensure_chrome_for_testing(browsers_dir).await.map(drop)
     }
@@ -84,7 +100,7 @@ impl Keka for LiveKeka {
         let unavailable = |error: io::Error| AppError::Unavailable(error.to_string());
         let keka = KekaClient::new(tenant_url, data_dir)
             .map_err(unavailable)?
-            .with_token_wait(Duration::ZERO);
+            .without_token_wait();
         let session = TenantSession::new(data_dir, keka.tenant_origin());
         let token_client =
             TokenClient::new(KEKA_TOKEN_URL, keka.tenant_origin()).map_err(unavailable)?;
@@ -98,16 +114,34 @@ impl Keka for LiveKeka {
 }
 
 #[derive(Debug)]
-pub struct Services<K> {
+pub struct Services<K, R> {
     pub data_dir: PathBuf,
     pub browsers_dir: PathBuf,
     pub export_dir: PathBuf,
     pub keka: K,
+    pub scheduler: Option<OsScheduler<R>>,
 }
 
-pub fn start_bridge<K: Keka>(
+// Onboarding finishes in the same `.env` write that saves the times the jobs really run at.
+struct OnboardedSettings<'a>(&'a Path);
+
+impl SettingsRepo for OnboardedSettings<'_> {
+    fn save_work_times(&self, in_time: &str, out_time: &str) -> Result<(), AppError> {
+        update_env_file(
+            self.0,
+            &[
+                ("KEKA_IN_TIME", in_time),
+                ("KEKA_OUT_TIME", out_time),
+                ("KEKA_ONBOARDED", "1"),
+            ],
+        )
+        .map_err(|error| AppError::SaveSettings(error.kind()))
+    }
+}
+
+pub fn start_bridge<K: Keka, R: CommandRunner + Send + Sync + 'static>(
     runtime: &Handle,
-    services: Services<K>,
+    services: Services<K, R>,
     app: AppHandle<UiState>,
 ) -> CommandSender {
     let services = Arc::new(services);
@@ -125,8 +159,8 @@ pub fn start_bridge<K: Keka>(
     sender
 }
 
-async fn run_and_show<K: Keka>(
-    services: Arc<Services<K>>,
+async fn run_and_show<K: Keka, R: CommandRunner + Send + Sync + 'static>(
+    services: Arc<Services<K, R>>,
     app: AppHandle<UiState>,
     command: Command,
 ) {
@@ -152,7 +186,7 @@ fn report_saved(result: io::Result<()>, notice: &str) -> Outcome {
     }
 }
 
-impl<K: Keka> Services<K> {
+impl<K: Keka, R: CommandRunner> Services<K, R> {
     pub async fn run_command(&self, command: Command, now: NaiveDateTime) -> Outcome {
         match command {
             Command::Reload => Outcome::Done,
@@ -165,8 +199,9 @@ impl<K: Keka> Services<K> {
             Command::SaveTenantUrl(tenant_url) => self.save_tenant_url(&tenant_url),
             Command::SignIn => self.sign_in(now).await,
             Command::ApplySchedule { in_time, out_time } => {
-                self.apply_schedule(&in_time, &out_time, now)
+                self.apply_schedule(&in_time, &out_time)
             }
+            Command::RepairSchedule => self.repair_schedule(),
             Command::AddTimeOff(entry) => self.add_time_off(entry, now),
             Command::RemoveTimeOff(date) => self.remove_time_off(&date),
             Command::Pause => {
@@ -179,10 +214,10 @@ impl<K: Keka> Services<K> {
                 self.log_history(now, "Automation resumed");
                 report_saved(result, "Automation resumed")
             }
-            Command::Punch(action) => Outcome::Failed(match action {
-                PunchAction::In => "Use Keka to clock in.".to_owned(),
-                PunchAction::Out => "Use Keka to clock out.".to_owned(),
-            }),
+            Command::Punch(action) => match self.keka.punch(&self.data_dir, action).await {
+                Ok(()) => Outcome::Punched(action),
+                Err(error) => Outcome::Failed(format!("Clock-{action} failed: {error:#}")),
+            },
             Command::ExportCsv => self.export_csv(now),
             Command::DismissFailure(failure_timestamp_ms) => {
                 self.dismiss_failure(failure_timestamp_ms)
@@ -258,23 +293,53 @@ impl<K: Keka> Services<K> {
         }
     }
 
-    fn apply_schedule(&self, in_time: &str, out_time: &str, now: NaiveDateTime) -> Outcome {
-        let parse = |time: &str| NaiveTime::parse_from_str(time.trim(), "%H:%M").ok();
-        let (Some(in_time), Some(out_time)) = (parse(in_time), parse(out_time)) else {
-            return Outcome::Failed("Use 24-hour HH:MM, e.g. 09:00 and 18:00.".to_owned());
+    fn apply_schedule(&self, in_time: &str, out_time: &str) -> Outcome {
+        let Some(scheduler) = &self.scheduler else {
+            return Outcome::Failed("Can't find this program's own path to schedule".to_owned());
         };
-        let (in_time, out_time) = (
-            in_time.format("%H:%M").to_string(),
-            out_time.format("%H:%M").to_string(),
-        );
-        if let Err(error) = update_env_file(
-            &self.data_dir,
-            &[("KEKA_IN_TIME", &in_time), ("KEKA_OUT_TIME", &out_time)],
+        let files = DataDirFiles::new(&self.data_dir, WorkSchedule::from_settings(None, None));
+        let settings = OnboardedSettings(&self.data_dir);
+        if let Err(error) = apply_schedule(
+            &settings,
+            scheduler,
+            &files,
+            &SystemClock,
+            in_time,
+            out_time,
         ) {
-            return Outcome::Failed(format!("Could not save: {error}"));
+            return Outcome::Failed(error.to_string());
         }
-        self.log_history(now, &format!("Schedule set · in {in_time}, out {out_time}"));
-        Outcome::Notice("Schedule saved".to_owned())
+        match scheduler.install_autostart() {
+            Ok(()) => Outcome::Notice("Schedule saved".to_owned()),
+            Err(error) => Outcome::Notice(format!(
+                "Schedule saved, but opening at login isn't set up: {error}"
+            )),
+        }
+    }
+
+    // 1.0.24's window re-adds the jobs when they went missing, but never before setup finished.
+    fn repair_schedule(&self) -> Outcome {
+        let Some(scheduler) = &self.scheduler else {
+            return Outcome::Done;
+        };
+        let env_file = read_env_file(&self.data_dir).unwrap_or_default();
+        let schedule = WorkSchedule::from_settings(
+            env_file.get("KEKA_IN_TIME"),
+            env_file.get("KEKA_OUT_TIME"),
+        );
+        let (Some(in_time), Some(out_time)) = (schedule.in_time, schedule.out_time) else {
+            return Outcome::Done;
+        };
+        if env_file.get("KEKA_ONBOARDED") != Some("1") || scheduler.is_schedule_installed() {
+            return Outcome::Done;
+        }
+        match scheduler.install_schedule(in_time, out_time) {
+            Ok(_) => {
+                tracing::info!("window start: the missing schedule jobs were added again");
+                Outcome::Done
+            }
+            Err(error) => Outcome::Failed(error.to_string()),
+        }
     }
 
     fn add_time_off(&self, entry: TimeOff, now: NaiveDateTime) -> Outcome {

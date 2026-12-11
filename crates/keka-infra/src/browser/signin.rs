@@ -162,7 +162,7 @@ impl SignInSession {
     }
 }
 
-fn configure_browser(
+pub fn configure_browser(
     chrome_executable: &Path,
     window: BrowserWindow,
     profile_dir: &Path,
@@ -199,7 +199,7 @@ fn holds_session_tokens(state: &StorageState, tenant_origin: &str) -> bool {
 }
 
 // Waited for, so Windows releases the profile folder before it is deleted.
-async fn close_browser(browser: &mut Browser) {
+pub async fn close_browser(browser: &mut Browser) {
     if !matches!(browser.try_wait(), Ok(Some(_))) {
         let _ = timeout(CDP_ANSWER_TIMEOUT, browser.close()).await;
     }

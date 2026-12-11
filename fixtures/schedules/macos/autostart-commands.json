@@ -1,0 +1,18 @@
+[
+  {
+    "argv": [
+      "launchctl",
+      "unload",
+      "/Library/LaunchAgents/com.keka.app.plist"
+    ],
+    "stdin": null
+  },
+  {
+    "argv": [
+      "launchctl",
+      "load",
+      "/Library/LaunchAgents/com.keka.app.plist"
+    ],
+    "stdin": null
+  }
+]

@@ -72,13 +72,16 @@ pub async fn record_scheduled_punch(
     }
 }
 
-struct KekaToday {
+pub(crate) struct KekaToday {
     now: NaiveDateTime,
-    state: TodayState,
+    pub(crate) state: TodayState,
     day_type: Option<i64>,
 }
 
-async fn read_keka_today(keka: &impl KekaApi, as_of: NaiveDateTime) -> Result<KekaToday, AppError> {
+pub(crate) async fn read_keka_today(
+    keka: &impl KekaApi,
+    as_of: NaiveDateTime,
+) -> Result<KekaToday, AppError> {
     let now = keka.current_date().await?;
     let rows = keka.summary().await?;
     let unexpected_shape = |what: &str| AppError::UnexpectedShape(format!("summary {what}"));
@@ -123,6 +126,16 @@ mod tests {
         }
         fn read_access_token_expiry_ms(&self) -> Option<i64> {
             Some(1_796_905_800_000)
+        }
+        fn ensure_web_clock_in_allowed(&self) -> Result<(), AppError> {
+            unreachable!("the shadow run never punches")
+        }
+        async fn send_web_clock_in(
+            &self,
+            _action: PunchAction,
+            _punched_at: NaiveDateTime,
+        ) -> Result<(), AppError> {
+            unreachable!("the shadow run never punches")
         }
     }
 

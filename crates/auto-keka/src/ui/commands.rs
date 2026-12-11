@@ -14,6 +14,7 @@ pub enum Command {
     SaveTenantUrl(String),
     SignIn,
     ApplySchedule { in_time: String, out_time: String },
+    RepairSchedule,
     AddTimeOff(TimeOff),
     RemoveTimeOff(String),
     Pause,
@@ -24,11 +25,19 @@ pub enum Command {
 }
 
 impl Command {
-    // These wait on a browser download, a person signing in, or Keka: other commands don't queue
-    // behind them.
+    // These wait on a download, a person signing in, Keka or the OS scheduler: other commands
+    // don't queue behind them.
     #[must_use]
     pub fn runs_long(&self) -> bool {
-        matches!(self, Self::Refresh | Self::InstallBrowser | Self::SignIn)
+        matches!(
+            self,
+            Self::Refresh
+                | Self::InstallBrowser
+                | Self::SignIn
+                | Self::Punch(_)
+                | Self::ApplySchedule { .. }
+                | Self::RepairSchedule
+        )
     }
 }
 
@@ -38,6 +47,7 @@ pub enum Outcome {
     Notice(String),
     Failed(String),
     ReadToday(TodayState),
+    Punched(PunchAction),
     NeedsSignIn,
     SignedIn,
 }

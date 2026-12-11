@@ -15,9 +15,11 @@ use std::env;
 use std::time::Duration;
 
 use chrono::{Local, Timelike as _};
+use keka_infra::os::scheduler::OsScheduler;
 use keka_infra::paths::{locate_browsers_dir, locate_data_dir};
 use rune::{App, AppSpec, Titlebar, Tx};
 
+use crate::logging::start_logging;
 use bridge::{LiveKeka, Services, start_bridge};
 use commands::Command;
 use state::UiState;
@@ -72,7 +74,9 @@ pub fn run() {
         .map(|home| home.join("Desktop"))
         .filter(|desktop| desktop.is_dir())
         .unwrap_or_else(|| data_dir.clone());
+    start_logging(&data_dir, None);
     let services = Services {
+        scheduler: OsScheduler::for_this_user(&data_dir),
         data_dir,
         browsers_dir,
         export_dir,
@@ -89,6 +93,7 @@ pub fn run() {
     })
     .on_ready(move |_| {
         let _ = ready_commands.send(Command::Reload);
+        let _ = ready_commands.send(Command::RepairSchedule);
         if tray.is_none() {
             tray = tray::install_tray(tray_app.clone());
         }

@@ -3,7 +3,7 @@
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use std::{env, fs};
 
 use chromiumoxide::Browser;
@@ -19,9 +19,12 @@ use keka_infra::store::session_file::StorageState;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Mutex, Notify};
 use tokio::time::{sleep, timeout};
 use zip::write::SimpleFileOptions;
+
+// The app runs one sign-in at a time; two Chromes at once stall on Windows CI.
+static ONE_CHROME_AT_A_TIME: Mutex<()> = Mutex::const_new(());
 
 #[tokio::test]
 async fn an_installed_chrome_is_used_without_downloading() {
@@ -97,6 +100,7 @@ fn install_replaces_a_broken_or_half_unpacked_install_and_older_versions_only() 
 async fn serve_fake_keka() -> (String, Arc<Notify>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let started_at = Instant::now();
     let tab_found = Arc::new(Notify::new());
     let tab_found_by_test = Arc::clone(&tab_found);
     tokio::spawn(async move {
@@ -108,9 +112,13 @@ async fn serve_fake_keka() -> (String, Arc<Notify>) {
                 let read_bytes = stream.read(&mut request).await.unwrap();
                 let request = String::from_utf8_lossy(&request[..read_bytes]).into_owned();
                 let Some(path) = request.split_whitespace().nth(1) else {
+                    eprintln!(
+                        "fake Keka got a connection with no request at {:?}",
+                        started_at.elapsed()
+                    );
                     return;
                 };
-                eprintln!("fake Keka served {path}");
+                eprintln!("fake Keka served {path} at {:?}", started_at.elapsed());
                 let (status, headers, body) = match path {
                     "/" => (
                         "200 OK",
@@ -161,22 +169,26 @@ async fn serve_fake_keka() -> (String, Arc<Notify>) {
 }
 
 async fn check_sign_in_against_fake_keka(chrome_executable: &Path) {
+    let _one_chrome = ONE_CHROME_AT_A_TIME.lock().await;
     let (tenant_url, tab_found) = serve_fake_keka().await;
     let data_dir = TempDir::new().unwrap();
     let session_path = data_dir.path().join("session.json");
-    let (state, sign_in_chrome) = tokio::join!(
-        sign_in_with_keka(
-            chrome_executable,
-            BrowserWindow::Headless,
-            &tenant_url,
-            data_dir.path(),
-        ),
-        async {
-            let sign_in_chrome = find_sign_in_chrome(&tenant_url).await;
-            tab_found.notify_one();
-            sign_in_chrome
-        }
-    );
+    let sign_in = async {
+        tokio::join!(
+            sign_in_with_keka(
+                chrome_executable,
+                BrowserWindow::Headless,
+                &tenant_url,
+                data_dir.path(),
+            ),
+            async {
+                let sign_in_chrome = find_sign_in_chrome(&tenant_url).await;
+                tab_found.notify_one();
+                sign_in_chrome
+            }
+        )
+    };
+    let (state, sign_in_chrome) = timeout(Duration::from_secs(90), sign_in).await.unwrap();
     let state = state.unwrap();
     assert_chrome_gone(&sign_in_chrome).await;
 
@@ -271,32 +283,39 @@ struct SignInChrome {
 }
 
 // The sign-in's Chrome as the user sees it: its profile, in the temp folder, names its DevTools
-// port, and its tab shows the tenant. Started before the sign-in, so older profiles are skipped.
+// port, and its tab shows the tenant, whose port is this test's own. What each scan saw goes in the
+// panic message.
 async fn find_sign_in_chrome(tenant_url: &str) -> SignInChrome {
-    let searched_from = SystemTime::now();
     let deadline = Instant::now() + Duration::from_secs(30);
+    let mut last_scan = Vec::new();
     while Instant::now() < deadline {
+        last_scan.clear();
         for profile in fs::read_dir(env::temp_dir()).unwrap().flatten() {
             if Instant::now() >= deadline {
                 break;
             }
-            let port_path = profile.path().join("DevToolsActivePort");
-            let is_new = fs::metadata(&port_path)
-                .and_then(|metadata| metadata.modified())
-                .is_ok_and(|written_at| written_at >= searched_from);
-            if !is_new {
-                continue;
-            }
-            let Ok(port_file) = fs::read_to_string(&port_path) else {
+            let Ok(port_file) = fs::read_to_string(profile.path().join("DevToolsActivePort"))
+            else {
                 continue;
             };
+            let profile_dir = profile.path();
             let Some((port, browser_path)) = port_file.split_once('\n') else {
+                last_scan.push(format!("{}: unreadable port file", profile_dir.display()));
                 continue;
             };
             let Some(tabs) = ask_devtools(port, "/json/list").await else {
+                last_scan.push(format!(
+                    "{}: port {port} gave no answer",
+                    profile_dir.display()
+                ));
                 continue;
             };
             let tabs: Vec<serde_json::Value> = serde_json::from_str(&tabs).unwrap_or_default();
+            let tab_urls: Vec<&str> = tabs.iter().filter_map(|tab| tab["url"].as_str()).collect();
+            last_scan.push(format!(
+                "{}: port {port}, tabs {tab_urls:?}",
+                profile_dir.display()
+            ));
             if let Some(tab) = tabs.iter().find(|tab| {
                 tab["type"] == "page" && tab["url"].as_str().unwrap().starts_with(tenant_url)
             }) {
@@ -304,13 +323,17 @@ async fn find_sign_in_chrome(tenant_url: &str) -> SignInChrome {
                     devtools_port: port.to_owned(),
                     browser_path: browser_path.trim().to_owned(),
                     tab_id: tab["id"].as_str().unwrap().to_owned(),
-                    profile_dir: profile.path(),
+                    profile_dir,
                 };
             }
         }
         sleep(Duration::from_millis(250)).await;
     }
-    panic!("the sign-in tab never showed the tenant");
+    panic!(
+        "no tab showed {tenant_url}; the last scan of {} saw:\n{}",
+        env::temp_dir().display(),
+        last_scan.join("\n")
+    );
 }
 
 // The profile holds the sign-in cookies.
@@ -336,6 +359,7 @@ async fn closing_the_sign_in_window_cancels_soon_without_writing_a_session() {
     let Some(chrome_executable) = find_local_chrome() else {
         return;
     };
+    let _one_chrome = ONE_CHROME_AT_A_TIME.lock().await;
     for user_close in [UserClose::Tab, UserClose::Chrome] {
         let (tenant_url, _) = serve_fake_keka().await;
         let data_dir = TempDir::new().unwrap();

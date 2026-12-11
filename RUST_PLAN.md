@@ -221,6 +221,7 @@ ui/
 | Errors       | One `thiserror` enum per crate, `Error + Send + Sync`; `anyhow` only in the binary; no `unwrap` / `expect` outside tests        | C-GOOD-ERR                       |
 | Traits       | `Debug` on every public type; tokens get a redacted hand-written `Debug`; serde only on stored or sent types                  | C-COMMON-TRAITS, C-DEBUG, C-SERDE |
 | Comments     | **No redundant or directional comments.** No comment that restates the code, points to a phase or later work, or is a to-do / `ponytail:` note. A comment only says *why*, where the code alone would mislead someone debugging it (a Keka or 1.0.24 quirk, a security reason). Crate docs: one short paragraph in each `lib.rs`; no doc comment is required on other items | Team rule; C-CRATE-DOC |
+| Tests        | **Lean tests**: one test per behaviour, not per function or input. A new case first extends its neighbour (a table row, then an assertion, then a fixture variant); a new test function only for a behaviour nothing reaches. No tests for constants, defaults, library behaviour or log wording. Always tested: anything that can lose data or change the user's schedules, contract outputs (job names, exit codes, `session.json` shape), security boundaries | Team rule (`lean-tests`) |
 | CI gate      | `CARGO_BUILD_WARNINGS=deny cargo clippy --all-targets --all-features`, `cargo fmt --all --check`, `cargo test --workspace`    | Clippy book (Cargo 1.97+)        |
 
 ```toml

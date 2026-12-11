@@ -2,18 +2,25 @@
 
 use std::io::{Cursor, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs};
 
+use chromiumoxide::Browser;
 use chromiumoxide::detection::{DetectionOptions, default_executable};
+use futures::StreamExt as _;
 use keka_infra::browser::SignInError;
 use keka_infra::browser::chrome_for_testing::{
     self, CHROME_VERSION, Platform, chrome_executable_path, install_chrome_zip,
 };
 use keka_infra::browser::signin::{BrowserWindow, sign_in_with_keka};
+use keka_infra::keka::install_ring_tls_provider;
 use keka_infra::store::session_file::StorageState;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio::time::{sleep, timeout};
 use zip::write::SimpleFileOptions;
 
 #[tokio::test]
@@ -82,16 +89,20 @@ fn install_replaces_a_broken_or_half_unpacked_install_and_older_versions_only() 
     }
 }
 
-// A stand-in for Keka: the tenant page sends the browser to another origin to sign in (a session
-// cookie), and back on the tenant it stores the tokens after a delay and their expiry later still.
+// A stand-in for Keka: the tenant page sends the browser to another origin to sign in (that
+// origin's cookie must not be saved), and back on the tenant it sets its own cookies and, once the
+// test has found the tab, stores the tokens after a delay and their expiry later still.
 // Each connection gets its own task: Chrome opens spare connections it may never send on. The
 // served paths show in a failed test's output, telling how far the page got.
-async fn serve_fake_keka() -> String {
+async fn serve_fake_keka() -> (String, Arc<Notify>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
+    let tab_found = Arc::new(Notify::new());
+    let tab_found_by_test = Arc::clone(&tab_found);
     tokio::spawn(async move {
         loop {
             let (mut stream, _) = listener.accept().await.unwrap();
+            let tab_found = Arc::clone(&tab_found);
             tokio::spawn(async move {
                 let mut request = vec![0; 4096];
                 let read_bytes = stream.read(&mut request).await.unwrap();
@@ -118,25 +129,23 @@ async fn serve_fake_keka() -> String {
                     ),
                     "/?code=1" => (
                         "200 OK",
-                        String::new(),
+                        "Set-Cookie: tenant_session=session-value; Path=/; HttpOnly\r\n".to_owned(),
                         "<script>
                     document.cookie = 'tenant_pref=1; max-age=3600';
-                    setTimeout(() => {
-                        localStorage.setItem('access_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig');
-                        localStorage.setItem('refresh_token', 'refresh-value');
-                    }, 1500);
-                    setTimeout(() => localStorage.setItem('expires_at', '4102444800000'), 3000);
+                    fetch('/tab-found').then(() => {
+                        setTimeout(() => {
+                            localStorage.setItem('access_token', 'e30.eyJleHAiOjQxMDI0NDQ4MDB9.sig');
+                            localStorage.setItem('refresh_token', 'refresh-value');
+                        }, 1500);
+                        setTimeout(() => localStorage.setItem('expires_at', '4102444800000'), 3000);
+                    });
                 </script>"
                             .to_owned(),
                     ),
-                    "/close" => (
-                        "200 OK",
-                        String::new(),
-                        "<script>
-                    setTimeout(() => window.close(), 500);
-                </script>"
-                            .to_owned(),
-                    ),
+                    "/tab-found" => {
+                        tab_found.notified().await;
+                        ("200 OK", String::new(), String::new())
+                    }
                     _ => ("404 Not Found", String::new(), String::new()),
                 };
                 let response = format!(
@@ -148,21 +157,28 @@ async fn serve_fake_keka() -> String {
             });
         }
     });
-    format!("http://127.0.0.1:{port}/")
+    (format!("http://127.0.0.1:{port}/"), tab_found_by_test)
 }
 
 async fn check_sign_in_against_fake_keka(chrome_executable: &Path) {
-    let tenant_url = serve_fake_keka().await;
+    let (tenant_url, tab_found) = serve_fake_keka().await;
     let data_dir = TempDir::new().unwrap();
     let session_path = data_dir.path().join("session.json");
-    let state = sign_in_with_keka(
-        chrome_executable,
-        BrowserWindow::Headless,
-        &tenant_url,
-        data_dir.path(),
-    )
-    .await
-    .unwrap();
+    let (state, sign_in_chrome) = tokio::join!(
+        sign_in_with_keka(
+            chrome_executable,
+            BrowserWindow::Headless,
+            &tenant_url,
+            data_dir.path(),
+        ),
+        async {
+            let sign_in_chrome = find_sign_in_chrome(&tenant_url).await;
+            tab_found.notify_one();
+            sign_in_chrome
+        }
+    );
+    let state = state.unwrap();
+    assert_chrome_gone(&sign_in_chrome).await;
 
     let saved: StorageState = serde_json::from_slice(&fs::read(&session_path).unwrap()).unwrap();
     assert_eq!(saved, state);
@@ -193,8 +209,15 @@ async fn check_sign_in_against_fake_keka(chrome_executable: &Path) {
             .unwrap();
         serde_json::to_value(cookie).unwrap()
     };
-    let session_cookie = find_cookie("idsrv.session");
-    assert_eq!(session_cookie["domain"], "localhost");
+    let mut cookie_names: Vec<&str> = saved
+        .cookies
+        .iter()
+        .map(|cookie| cookie.name.as_str())
+        .collect();
+    cookie_names.sort_unstable();
+    assert_eq!(cookie_names, ["tenant_pref", "tenant_session"]);
+    let session_cookie = find_cookie("tenant_session");
+    assert_eq!(session_cookie["domain"], "127.0.0.1");
     assert_eq!(session_cookie["expires"], -1);
     assert_eq!(session_cookie["httpOnly"], true);
     assert_eq!(session_cookie["sameSite"], "Lax");
@@ -225,22 +248,144 @@ async fn sign_in_saves_the_tokens_and_cookies_the_page_stored() {
     }
 }
 
+async fn ask_devtools(port: &str, path: &str) -> Option<String> {
+    install_ring_tls_provider();
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let response = client
+        .get(format!("http://127.0.0.1:{port}{path}"))
+        .send()
+        .await
+        .ok()?;
+    response.text().await.ok()
+}
+
+struct SignInChrome {
+    devtools_port: String,
+    browser_path: String,
+    tab_id: String,
+    profile_dir: PathBuf,
+}
+
+// The sign-in's Chrome as the user sees it: its profile, in the temp folder, names its DevTools
+// port, and its tab shows the tenant. Started before the sign-in, so older profiles are skipped.
+async fn find_sign_in_chrome(tenant_url: &str) -> SignInChrome {
+    let searched_from = SystemTime::now();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        for profile in fs::read_dir(env::temp_dir()).unwrap().flatten() {
+            if Instant::now() >= deadline {
+                break;
+            }
+            let port_path = profile.path().join("DevToolsActivePort");
+            let is_new = fs::metadata(&port_path)
+                .and_then(|metadata| metadata.modified())
+                .is_ok_and(|written_at| written_at >= searched_from);
+            if !is_new {
+                continue;
+            }
+            let Ok(port_file) = fs::read_to_string(&port_path) else {
+                continue;
+            };
+            let Some((port, browser_path)) = port_file.split_once('\n') else {
+                continue;
+            };
+            let Some(tabs) = ask_devtools(port, "/json/list").await else {
+                continue;
+            };
+            let tabs: Vec<serde_json::Value> = serde_json::from_str(&tabs).unwrap_or_default();
+            if let Some(tab) = tabs.iter().find(|tab| {
+                tab["type"] == "page" && tab["url"].as_str().unwrap().starts_with(tenant_url)
+            }) {
+                return SignInChrome {
+                    devtools_port: port.to_owned(),
+                    browser_path: browser_path.trim().to_owned(),
+                    tab_id: tab["id"].as_str().unwrap().to_owned(),
+                    profile_dir: profile.path(),
+                };
+            }
+        }
+        sleep(Duration::from_millis(250)).await;
+    }
+    panic!("the sign-in tab never showed the tenant");
+}
+
+// The profile holds the sign-in cookies.
+async fn assert_chrome_gone(sign_in_chrome: &SignInChrome) {
+    assert!(!sign_in_chrome.profile_dir.exists());
+    assert!(
+        ask_devtools(&sign_in_chrome.devtools_port, "/json/version")
+            .await
+            .is_none()
+    );
+}
+
+#[derive(Debug, Clone, Copy)]
+enum UserClose {
+    // What macOS does: Chrome keeps running without the window.
+    Tab,
+    // What Windows and Linux do when the last window closes.
+    Chrome,
+}
+
 #[tokio::test]
-async fn closing_the_sign_in_tab_cancels_without_writing_a_session() {
+async fn closing_the_sign_in_window_cancels_soon_without_writing_a_session() {
     let Some(chrome_executable) = find_local_chrome() else {
         return;
     };
-    let tenant_url = serve_fake_keka().await;
-    let data_dir = TempDir::new().unwrap();
-    let outcome = sign_in_with_keka(
-        &chrome_executable,
-        BrowserWindow::Headless,
-        &format!("{tenant_url}close"),
-        data_dir.path(),
-    )
-    .await;
-    assert_eq!(outcome, Err(SignInError::Cancelled));
-    assert!(!data_dir.path().join("session.json").exists());
+    for user_close in [UserClose::Tab, UserClose::Chrome] {
+        let (tenant_url, _) = serve_fake_keka().await;
+        let data_dir = TempDir::new().unwrap();
+        let sign_in = async {
+            let outcome = sign_in_with_keka(
+                &chrome_executable,
+                BrowserWindow::Headless,
+                &format!("{tenant_url}stays-signed-out"),
+                data_dir.path(),
+            )
+            .await;
+            (outcome, Instant::now())
+        };
+        let close = async {
+            let sign_in_chrome = find_sign_in_chrome(&tenant_url).await;
+            let port = &sign_in_chrome.devtools_port;
+            match user_close {
+                UserClose::Tab => {
+                    let tab_id = &sign_in_chrome.tab_id;
+                    ask_devtools(port, &format!("/json/close/{tab_id}"))
+                        .await
+                        .unwrap();
+                }
+                UserClose::Chrome => {
+                    let browser_path = &sign_in_chrome.browser_path;
+                    let (mut browser, mut handler) =
+                        Browser::connect(format!("ws://127.0.0.1:{port}{browser_path}"))
+                            .await
+                            .unwrap();
+                    tokio::spawn(async move { while handler.next().await.is_some() {} });
+                    let _ = browser.close().await;
+                }
+            }
+            (sign_in_chrome, Instant::now())
+        };
+        let ((outcome, ended_at), (sign_in_chrome, closed_at)) =
+            timeout(Duration::from_secs(90), async {
+                tokio::join!(sign_in, close)
+            })
+            .await
+            .unwrap();
+        assert_eq!(outcome, Err(SignInError::Cancelled), "{user_close:?}");
+        assert!(
+            ended_at - closed_at < Duration::from_secs(10),
+            "{user_close:?} took {:?}",
+            ended_at - closed_at
+        );
+        assert!(!data_dir.path().join("session.json").exists());
+        assert_chrome_gone(&sign_in_chrome).await;
+    }
 }
 
 #[tokio::test]

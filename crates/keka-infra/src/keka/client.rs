@@ -191,7 +191,7 @@ pub(super) fn build_http_client(tenant_origin: &str) -> io::Result<Client> {
         .map_err(io::Error::other)
 }
 
-pub(crate) fn install_ring_tls_provider() {
+pub fn install_ring_tls_provider() {
     // Fails only when a provider is already installed, which is just as good.
     #[allow(
         deprecated,

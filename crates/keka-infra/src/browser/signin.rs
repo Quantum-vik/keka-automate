@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chromiumoxide::cdp::browser_protocol::network::Cookie as BrowserCookie;
-use chromiumoxide::cdp::browser_protocol::target::{CloseTargetParams, GetTargetsParams, TargetId};
+use chromiumoxide::cdp::browser_protocol::target::{
+    CloseTargetParams, CreateTargetParams, GetTargetsParams, TargetId,
+};
 use chromiumoxide::cdp::js_protocol::runtime::EvaluateParams;
 use chromiumoxide::error::CdpError;
 use chromiumoxide::{Browser, BrowserConfig, Page};
@@ -24,7 +26,11 @@ const LAUNCH_TIMEOUT: Duration = Duration::from_mins(1);
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 // Once Chrome has exited, chromiumoxide never answers: its 30 s request timeout doesn't fire then.
 const CDP_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
-const UNANSWERED_TAB_CHECKS_BEFORE_CANCEL: u32 = 3;
+// chromiumoxide never answers once Chrome has exited; a running Chrome gets chromiumoxide's own
+// 30 s to open the tab.
+const OPEN_TAB_TIMEOUT: Duration = Duration::from_secs(30);
+// A Chrome busy during MFA can miss a few checks without the sign-in ending.
+const CDP_SILENCE_LIMIT: Duration = Duration::from_secs(30);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
 const PROFILE_DELETE_ATTEMPTS: u32 = 10;
 const PROFILE_DELETE_RETRY_INTERVAL: Duration = Duration::from_millis(500);
@@ -47,14 +53,16 @@ pub async fn sign_in_with_keka(
     tenant_url: &str,
     data_dir: &Path,
 ) -> Result<StorageState, SignInError> {
-    let tenant_origin = Url::parse(tenant_url)
-        .map(|url| url.origin().ascii_serialization())
-        .map_err(|_| SignInError::InvalidTenantUrl)?;
+    let parsed_tenant_url = Url::parse(tenant_url).map_err(|_| SignInError::InvalidTenantUrl)?;
     let session = SignInSession {
         chrome_executable: chrome_executable.to_owned(),
         window,
         tenant_url: tenant_url.to_owned(),
-        tenant_origin,
+        tenant_origin: parsed_tenant_url.origin().ascii_serialization(),
+        tenant_host: parsed_tenant_url
+            .host_str()
+            .ok_or(SignInError::InvalidTenantUrl)?
+            .to_owned(),
         data_dir: data_dir.to_owned(),
     };
     tokio::spawn(async move {
@@ -79,6 +87,7 @@ struct SignInSession {
     window: BrowserWindow,
     tenant_url: String,
     tenant_origin: String,
+    tenant_host: String,
     data_dir: PathBuf,
 }
 
@@ -97,7 +106,7 @@ impl SignInSession {
         let saved = async {
             let state = timeout(
                 SIGN_IN_TIME_LIMIT,
-                self.wait_for_signed_in_session(&browser),
+                self.wait_for_signed_in_session(&mut browser),
             )
             .await
             .unwrap_or(Err(SignInError::TimedOut))?;
@@ -120,66 +129,101 @@ impl SignInSession {
 
     async fn wait_for_signed_in_session(
         &self,
-        browser: &Browser,
+        browser: &mut Browser,
     ) -> Result<StorageState, SignInError> {
-        // `new_page` waits for its URL to load and fails if the tab closes first, so the tab opens
-        // blank; Keka's redirects or a user closing the tab early are left to the checks below.
-        let page = browser
-            .new_page("about:blank")
-            .await
-            .map_err(|_| SignInError::BrowserUnavailable("Chrome opened no page".to_owned()))?;
-        close_other_tabs(browser, page.target_id()).await;
-        // Run on every check, so a tab left blank by a lost try is sent to the tenant again; the
-        // flag keeps a slow first load from being restarted. Not `Page.navigate`: the blank page
-        // would stay in the tab's history, and a page whose tab has history can no longer close
-        // itself with `window.close()`.
-        let poll_js = format!(
-            "location.href !== 'about:blank' ? [location.origin, Object.entries(localStorage)] \
-             : window.tenantRequested || (window.tenantRequested = true, location.replace({}))",
-            json!(self.tenant_url)
+        // Not `new_page`: it waits for the page to load and fails if the tab closes first. Not a
+        // blank tab sent on by script: on Windows that navigation was sometimes never made. Chrome
+        // opens the tenant itself, and the page handle is picked up once it attaches.
+        let sign_in_tab = timeout(
+            OPEN_TAB_TIMEOUT,
+            browser.execute(CreateTargetParams::new(self.tenant_url.as_str())),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok);
+        let Some(sign_in_tab) = sign_in_tab else {
+            return Err(read_chrome_exit(browser).unwrap_or_else(|| {
+                SignInError::BrowserUnavailable("Chrome opened no page".to_owned())
+            }));
+        };
+        let sign_in_tab = sign_in_tab.result.target_id;
+        close_other_tabs(browser, &sign_in_tab).await;
+        // Checked in the page, so other sites' storage never reaches this process.
+        let read_local_storage_js = format!(
+            "location.origin === {} ? Object.entries(localStorage) : null",
+            json!(self.tenant_origin)
         );
-        let mut unanswered_tab_checks = 0;
+        let mut last_answer_at = Instant::now();
         loop {
             sleep(POLL_INTERVAL).await;
-            // A Chrome busy during MFA may miss one check; macOS keeps Chrome running with no
-            // window, so the tab, not the process, says the user closed it.
+            if let Some(chrome_exit) = read_chrome_exit(browser) {
+                return Err(chrome_exit);
+            }
+            // macOS keeps Chrome running with no window, so the tab, not the process, says the
+            // user closed it.
             match list_open_tabs(browser).await {
-                Some(tabs) if !tabs.contains(page.target_id()) => {
+                Some(tabs) if !tabs.contains(&sign_in_tab) => {
                     return Err(SignInError::Cancelled);
                 }
-                Some(_) => unanswered_tab_checks = 0,
-                None => {
-                    unanswered_tab_checks += 1;
-                    if unanswered_tab_checks == UNANSWERED_TAB_CHECKS_BEFORE_CANCEL {
-                        return Err(SignInError::Cancelled);
-                    }
-                    continue;
+                Some(_) => last_answer_at = Instant::now(),
+                None if last_answer_at.elapsed() >= CDP_SILENCE_LIMIT => {
+                    return Err(SignInError::BrowserUnavailable(
+                        "Chrome stopped answering".to_owned(),
+                    ));
                 }
+                None => continue,
             }
-            // Reads fail while the page is on Keka's or Microsoft's sign-in, which is normal.
-            let Some(local_storage) =
-                open_tenant_or_read_local_storage(&page, &poll_js, &self.tenant_origin).await
-            else {
-                continue;
-            };
-            let page_state = build_storage_state(&[], &self.tenant_origin, local_storage.clone());
-            if !holds_session_tokens(&page_state, &self.tenant_origin) {
-                continue;
-            }
-            let cookies = timeout(CDP_ANSWER_TIMEOUT, browser.get_cookies())
+            let Some(page) = timeout(CDP_ANSWER_TIMEOUT, browser.get_page(sign_in_tab.clone()))
                 .await
                 .ok()
                 .and_then(Result::ok)
-                .ok_or_else(|| {
-                    SignInError::BrowserUnavailable("Chrome returned no cookies".to_owned())
-                })?;
+            else {
+                continue;
+            };
+            // Reads fail while the page is on Keka's or Microsoft's sign-in, which is normal.
+            let Some(local_storage) = read_local_storage(&page, &read_local_storage_js).await
+            else {
+                continue;
+            };
+            if !holds_session_tokens(&local_storage) {
+                continue;
+            }
+            let Some(cookies) = timeout(CDP_ANSWER_TIMEOUT, browser.get_cookies())
+                .await
+                .ok()
+                .and_then(Result::ok)
+            else {
+                continue;
+            };
+            let keka_cookies: Vec<BrowserCookie> = cookies
+                .into_iter()
+                .filter(|cookie| is_keka_cookie(&cookie.domain, &self.tenant_host))
+                .collect();
             return Ok(build_storage_state(
-                &cookies,
+                &keka_cookies,
                 &self.tenant_origin,
                 local_storage,
             ));
         }
     }
+}
+
+// On Windows and Linux, closing the window quits Chrome.
+fn read_chrome_exit(browser: &mut Browser) -> Option<SignInError> {
+    let status = browser.try_wait().ok().flatten()?;
+    Some(if status.success() {
+        SignInError::Cancelled
+    } else {
+        SignInError::BrowserUnavailable("Chrome stopped".to_owned())
+    })
+}
+
+// Microsoft's sign-in cookies (`ESTSAUTH…`) open the user's whole Microsoft 365 account.
+fn is_keka_cookie(cookie_domain: &str, tenant_host: &str) -> bool {
+    let domain = cookie_domain.trim_start_matches('.').to_ascii_lowercase();
+    domain == tenant_host.to_ascii_lowercase()
+        || domain == "keka.com"
+        || domain.ends_with(".keka.com")
 }
 
 pub fn configure_browser(
@@ -208,9 +252,15 @@ pub fn configure_browser(
         .map_err(|_| SignInError::BrowserUnavailable("no usable Chrome executable".to_owned()))
 }
 
-// Uses the quote-trimming read the token refresh uses, so a JSON-quoted `""` doesn't count.
-fn holds_session_tokens(state: &StorageState, tenant_origin: &str) -> bool {
-    let read_value = |name| state.find_local_storage_value(tenant_origin, name);
+// Trims quotes as the token refresh's read does, so a JSON-quoted `""` doesn't count.
+fn holds_session_tokens(local_storage: &[(String, String)]) -> bool {
+    let read_value = |name: &str| {
+        local_storage
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.trim().trim_matches('"'))
+            .filter(|value| !value.is_empty())
+    };
     REQUIRED_STORAGE_KEYS
         .iter()
         .all(|name| read_value(name).is_some())
@@ -262,30 +312,31 @@ async fn list_open_tabs(browser: &Browser) -> Option<Vec<TargetId>> {
 async fn close_other_tabs(browser: &Browser, sign_in_tab: &TargetId) {
     for tab in list_open_tabs(browser).await.unwrap_or_default() {
         if tab != *sign_in_tab {
-            let _ = browser.execute(CloseTargetParams::new(tab)).await;
+            let _ = timeout(
+                CDP_ANSWER_TIMEOUT,
+                browser.execute(CloseTargetParams::new(tab)),
+            )
+            .await;
         }
     }
 }
 
 // Not `page.evaluate`: it sends the execution context id chromiumoxide last saw, which a
 // cross-origin navigation can leave pointing at a context that is gone. With none, Chrome uses the
-// page's current one, and the one command is sent before any wait for its answer.
-async fn open_tenant_or_read_local_storage(
+// page's current one.
+async fn read_local_storage(
     page: &Page,
-    poll_js: &str,
-    tenant_origin: &str,
+    read_local_storage_js: &str,
 ) -> Option<Vec<(String, String)>> {
     let evaluation = EvaluateParams {
         return_by_value: Some(true),
-        ..EvaluateParams::new(poll_js)
+        ..EvaluateParams::new(read_local_storage_js)
     };
     let answer = timeout(CDP_ANSWER_TIMEOUT, page.execute(evaluation))
         .await
         .ok()?
         .ok()?;
-    let (origin, local_storage): (String, Vec<(String, String)>) =
-        serde_json::from_value(answer.result.result.value?).ok()?;
-    (origin == tenant_origin).then_some(local_storage)
+    serde_json::from_value(answer.result.result.value?).ok()
 }
 
 // Playwright's `storageState()` shape: its 8 cookie fields, `sameSite` defaulting to Lax, and
@@ -359,37 +410,49 @@ mod tests {
 
     #[test]
     fn sign_in_waits_for_both_tokens_and_an_expiry_in_ms() {
-        let origin = "https://example.keka.com";
-        let state_with = |expires_at: &str, refresh_token: &str| {
-            build_storage_state(
-                &[],
-                origin,
-                vec![
-                    ("access_token".to_owned(), "access".to_owned()),
-                    ("refresh_token".to_owned(), refresh_token.to_owned()),
-                    ("expires_at".to_owned(), expires_at.to_owned()),
-                ],
-            )
+        let local_storage_with = |expires_at: &str, refresh_token: &str| {
+            vec![
+                ("access_token".to_owned(), "access".to_owned()),
+                ("refresh_token".to_owned(), refresh_token.to_owned()),
+                ("expires_at".to_owned(), expires_at.to_owned()),
+            ]
         };
-        assert!(holds_session_tokens(
-            &state_with("4102444800000", "refresh"),
-            origin
-        ));
-        assert!(!holds_session_tokens(
-            &state_with("4102444800", "refresh"),
-            origin
-        ));
-        assert!(!holds_session_tokens(
-            &state_with("soon", "refresh"),
-            origin
-        ));
-        assert!(!holds_session_tokens(
-            &state_with("4102444800000", "\"\""),
-            origin
-        ));
-        assert!(!holds_session_tokens(
-            &build_storage_state(&[], origin, vec![]),
-            origin
-        ));
+        assert!(holds_session_tokens(&local_storage_with(
+            "4102444800000",
+            "refresh"
+        )));
+        assert!(!holds_session_tokens(&local_storage_with(
+            "4102444800",
+            "refresh"
+        )));
+        assert!(!holds_session_tokens(&local_storage_with(
+            "soon", "refresh"
+        )));
+        assert!(!holds_session_tokens(&local_storage_with(
+            "4102444800000",
+            "\"\""
+        )));
+        assert!(!holds_session_tokens(&[]));
+    }
+
+    #[test]
+    fn only_keka_cookies_are_saved() {
+        for (cookie_domain, is_saved) in [
+            ("acme.keka.com", true),
+            (".ACME.Keka.com", true),
+            ("login.keka.com", true),
+            (".keka.com", true),
+            ("login.microsoftonline.com", false),
+            (".microsoftonline.com", false),
+            ("evilkeka.com", false),
+            ("keka.com.evil.example", false),
+        ] {
+            assert_eq!(
+                is_keka_cookie(cookie_domain, "acme.keka.com"),
+                is_saved,
+                "{cookie_domain}"
+            );
+        }
+        assert!(is_keka_cookie("127.0.0.1", "127.0.0.1"));
     }
 }

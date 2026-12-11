@@ -10,6 +10,7 @@ use keka_app::ports::SessionRepo as _;
 use keka_domain::history::{HistoryEntry, HistoryKind};
 use keka_domain::session::{AccessToken, IdToken, RefreshToken, TokenSet};
 use keka_domain::time_off::{TimeOff, TimeOffKind};
+use keka_infra::browser::signin::build_storage_state;
 use keka_infra::store::env_file::{self, EnvFile};
 use keka_infra::store::lock::SessionLock;
 use keka_infra::store::session_file::{self, StorageState, TenantSession};
@@ -434,4 +435,59 @@ fn python_reads_the_session_rust_wrote_after_a_refresh() {
         json!(1_796_931_000.123_456),
         "cookies kept"
     );
+}
+
+#[test]
+fn storage_state_from_browser_cookies_matches_playwrights_and_python_reads_it() {
+    let fixture = read_json(&sample_path("session.json"));
+    let browser_cookies: Vec<chromiumoxide::cdp::browser_protocol::network::Cookie> =
+        fixture["cookies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cookie| {
+                let mut browser_cookie = json!({
+                    "name": cookie["name"], "value": cookie["value"], "domain": cookie["domain"],
+                    "path": cookie["path"], "expires": cookie["expires"], "size": 10,
+                    "httpOnly": cookie["httpOnly"], "secure": cookie["secure"],
+                    "session": cookie["expires"] == -1, "priority": "Medium",
+                    "sourceScheme": "Secure", "sourcePort": 443,
+                });
+                // Chrome leaves `sameSite` out when the site set none; Playwright saves that as Lax.
+                if cookie["name"] != "fake-session-cookie" {
+                    browser_cookie["sameSite"] = cookie["sameSite"].clone();
+                }
+                serde_json::from_value(browser_cookie).unwrap()
+            })
+            .collect();
+    let fixture_origin = &fixture["origins"][0];
+    let local_storage = fixture_origin["localStorage"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            (
+                item["name"].as_str().unwrap().to_owned(),
+                item["value"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+
+    let state = build_storage_state(
+        &browser_cookies,
+        fixture_origin["origin"].as_str().unwrap(),
+        local_storage,
+    );
+    assert_eq!(serde_json::to_value(&state).unwrap(), fixture);
+
+    let Some(python) = find_python() else {
+        eprintln!("SKIPPED: no python3 or python on PATH for the 1.0.24 interop check");
+        return;
+    };
+    let data_dir = TempDir::new().unwrap();
+    session_file::write_session(data_dir.path(), &state).unwrap();
+    let health = &read_with_python(python, data_dir.path())["health"];
+    assert_eq!(health["token_exp"], 1_796_905_800);
+    assert_eq!(health["identity_exp"], json!(1_796_931_000.123_456));
+    assert_eq!(health["remember_exp"], json!(1_797_651_000.654_321));
 }

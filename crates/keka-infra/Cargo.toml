@@ -8,12 +8,17 @@ rust-version.workspace = true
 keka-app.workspace = true
 keka-domain.workspace = true
 chrono.workspace = true
+chromiumoxide.workspace = true
+futures.workspace = true
 reqwest = { workspace = true, features = ["form"] }
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tempfile.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt", "time"] }
+zip.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-registry.workspace = true

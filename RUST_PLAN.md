@@ -5,7 +5,7 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
 **Goal.** Replace the Python app with a Rust one that:
 
 - punches through Keka's own JSON API instead of clicking the page;
-- uses a headless browser only to sign in;
+- opens a browser only to sign in, as a visible window where the user signs in to Keka (OAuth);
 - shows its window with [Rune](https://github.com/anomalyco/rune).
 
 **The rule.** v2.0 is a drop-in upgrade. Existing installs, schedules, sessions and sold licenses keep working, and
@@ -327,6 +327,10 @@ while the rest is built.
   appear, then export cookies and localStorage to `session.json` under the lock (Playwright storage-state shape, so
   1.0.24 still reads it), and close the window. Give up after 10 minutes or when the user closes the window.
 - Only the desktop window starts a sign-in. Timer runs and the phone page show "Sign in on the computer".
+- **Chrome for Testing 159.0.8154.59**, pinned with a SHA-256 per platform zip (Google publishes none), checked before
+  unpacking. It lives in `ms-playwright/cft-<version>`, never `chromium-*`, because 1.0.24's Playwright deletes
+  `chromium-*` folders it doesn't own. On Linux it runs without Chrome's sandbox, as 1.0.24's Playwright does
+  (Ubuntu 24.04's AppArmor blocks it). `chromiumoxide` logs are capped at `warn`: its debug output can carry tokens.
 - **Password fallback (only if open decision 5 says so):** headless Continue with Password with the `.env`
   credentials, captcha OCR (screenshot → threshold 230 → 4× scale → `tesseract --psm 7 --oem 1`, A–Z0–9,
   5 characters, up to 12 tries); an OTP prompt gives exit 2.
@@ -459,15 +463,15 @@ Latest stable on crates.io, 11 Dec 2026; Phase 1 fixes them in `Cargo.lock`. All
 | `reqwest` (`rustls-no-provider`, `system-proxy`) + `rustls` (`ring`) | 0.13.5 + 0.23.48 | infra | HTTPS to Keka and `/connect/token`; ring instead of aws-lc, so no C/NASM build |
 | `serde`, `serde_json` | 1.0.230, 1.0.157 | domain, infra | types, files, wire DTOs |
 | `thiserror` / `anyhow` | 2.0.21 / 1.0.105 | domain, app, infra / bin | typed errors / top-level context |
-| `chromiumoxide` or `headless_chrome` | 0.9.1 / 1.0.22 | infra | CDP sign-in (Phase 0 picks) |
+| `chromiumoxide`, `zip`, `futures` | 0.9.1, 9.9.0, 0.3.34 | infra | CDP sign-in (picked over `headless_chrome`: async on tokio); unpacking Chrome for Testing |
 | `image` | 0.25.10 | infra | captcha preprocessing, only if the password fallback is built |
 | `ed25519-dalek`, `sha2`, `base64` | 3.0.0, 0.11.3, 0.23.1 | domain | license verify, machine id hash |
 | `windows-registry` | 0.101.0 | infra (Windows) | `MachineGuid` |
 | `tempfile` | 3.27.0 | infra | atomic writes (also tests). No `fd-lock` / `dirs`: std's `File::try_lock` does the lock, and `dirs` ignores an `%APPDATA%` override |
-| `chrono`, `url` | 0.4.46, 2.5.9 | domain, app, infra | local time; tenant URLs |
+| `chrono` | 0.4.46 | domain, app, infra | local time (tenant URLs use `reqwest::Url`) |
 | `tracing`, `tracing-subscriber`, `file-rotate` | 0.1.44, 0.3.23, 0.9.0 | app, infra, bin | logs, 1 MB × 3 rotation |
 | `notify-rust` | 4.19.0 | infra | notifications from timer runs |
-| `clap`, `axum`, `futures`, `tokio-stream` | 4.6.10, 0.8.9, 0.3.34, 0.1.19 | bin | CLI, phone server, SSE |
+| `clap`, `axum`, `tokio-stream` | 4.6.10, 0.8.9, 0.3.34, 0.1.19 | bin | CLI, phone server, SSE |
 | `rand`, `subtle`, `qrcode` | 0.10.5, 2.6.1, 0.15.0 | bin | remote token, constant-time check, QR |
 | `rune` | git `bf4d064` | bin | window, tray, single instance, headless UI tests |
 | dev: `wiremock`, `assert_cmd` | 0.6.5, 2.2.2 | tests | fake Keka, temp folders, CLI exit codes |
@@ -494,7 +498,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 2 — Data layer and license (done locally; Windows/macOS lock and machine-id checks run in CI after the push)
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
 - [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
-- [ ] Phase 5 — Browser sign-in
+- [ ] Phase 5 — Browser sign-in (code done locally; real sign-in with the user pending)
 - [ ] Phase 6 — Punch engine
 - [ ] Phase 7 — CLI, watchdog, schedules
 - [ ] Phase 8 — Phone server

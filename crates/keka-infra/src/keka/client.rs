@@ -157,12 +157,7 @@ pub(super) fn build_http_client(tenant_origin: &str) -> io::Result<Client> {
         REFERER,
         HeaderValue::from_str(&format!("{tenant_origin}/")).map_err(invalid_origin)?,
     );
-    // Fails only when a provider is already installed, which is just as good.
-    #[allow(
-        deprecated,
-        reason = "ring has no post-quantum key exchange; Keka doesn't need it"
-    )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    install_ring_tls_provider();
     Client::builder()
         .user_agent(CHROME_USER_AGENT)
         .default_headers(headers)
@@ -173,20 +168,32 @@ pub(super) fn build_http_client(tenant_origin: &str) -> io::Result<Client> {
         .map_err(io::Error::other)
 }
 
+pub(crate) fn install_ring_tls_provider() {
+    // Fails only when a provider is already installed, which is just as good.
+    #[allow(
+        deprecated,
+        reason = "ring has no post-quantum key exchange; Keka doesn't need it"
+    )]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
 fn invalid_tenant_url() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, "KEKA_BASE_URL is not a URL")
 }
 
 // A coarse kind only: reqwest's own message carries the URL.
 pub(super) fn describe_network_error(error: &reqwest::Error) -> AppError {
-    let kind = if error.is_timeout() {
+    AppError::Unavailable(name_network_failure(error).to_owned())
+}
+
+pub(crate) fn name_network_failure(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
         "timed out"
     } else if error.is_connect() {
         "no connection"
     } else {
         "request failed"
-    };
-    AppError::Unavailable(kind.to_owned())
+    }
 }
 
 impl KekaApi for KekaClient {

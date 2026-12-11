@@ -1,4 +1,4 @@
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -22,11 +22,9 @@ impl MachineId {
         if raw_os_id.is_empty() {
             return None;
         }
-        let mut hex = String::with_capacity(16);
-        for byte in &Sha256::digest(raw_os_id.as_bytes())[..8] {
-            let _ = write!(hex, "{byte:02x}");
-        }
-        Some(Self(hex))
+        Some(Self(crate::to_hex(
+            &Sha256::digest(raw_os_id.as_bytes())[..8],
+        )))
     }
 
     #[must_use]

@@ -1,13 +1,10 @@
 use std::env;
 use std::path::PathBuf;
 
+const APP_DIR: &str = "Auto-Keka";
+
 #[must_use]
 pub fn locate_data_dir() -> Option<PathBuf> {
-    let non_empty_env_path = |name: &str| {
-        env::var_os(name)
-            .filter(|value| !value.is_empty())
-            .map(PathBuf::from)
-    };
     let base_dir = if cfg!(target_os = "macos") {
         env::home_dir()?.join("Library").join("Application Support")
     } else if cfg!(windows) {
@@ -17,5 +14,24 @@ pub fn locate_data_dir() -> Option<PathBuf> {
         non_empty_env_path("XDG_DATA_HOME")
             .or_else(|| Some(env::home_dir()?.join(".local").join("share")))?
     };
-    Some(base_dir.join("Auto-Keka"))
+    Some(base_dir.join(APP_DIR))
+}
+
+// 1.0.24's folder; on Windows it sits in `%LOCALAPPDATA%` so ~200 MB of browser doesn't roam.
+#[must_use]
+pub fn locate_browsers_dir() -> Option<PathBuf> {
+    let app_dir = if cfg!(windows) {
+        non_empty_env_path("LOCALAPPDATA")
+            .or_else(|| Some(env::home_dir()?.join("AppData").join("Local")))?
+            .join(APP_DIR)
+    } else {
+        locate_data_dir()?
+    };
+    Some(app_dir.join("ms-playwright"))
+}
+
+fn non_empty_env_path(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }

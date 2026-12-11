@@ -17,7 +17,7 @@ use super::lock::SessionLock;
 
 const SESSION_FILE: &str = "session.json";
 // 1.0.24's own wait for `session.lock`; it holds the lock for a whole browser punch.
-const LOCK_TIMEOUT: Duration = Duration::from_mins(2);
+pub(crate) const LOCK_TIMEOUT: Duration = Duration::from_mins(2);
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct StorageState {

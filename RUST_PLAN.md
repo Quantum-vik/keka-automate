@@ -195,16 +195,16 @@ Views are pure functions of `UiState`; every action is a `Command` handed to a `
 ui.rs                    App setup: 860×760 (min 560×640), frameless, single_instance, tray, login_item
 ui/
 ├── state.rs             UiState = AppState from StatusService + UI-only fields
-├── commands.rs          Command: ClockIn, ClockOut, Refresh, SubmitOtp, SaveCreds, ApplySchedule, …
+├── commands.rs          Command: ClockIn, ClockOut, Refresh, SignIn, ApplySchedule, …
 ├── bridge.rs            tokio ⇄ UI: run a Command on a service, wake with new state
 ├── gates.rs             license → setup → onboarding → main
 ├── theme.rs             rune-kit Kit from DESIGN.md tokens, light and dark
 ├── tray.rs              tray / macOS menu bar
-├── views.rs  views/     titlebar.rs  license_gate.rs  setup.rs  main_view.rs  otp.rs
+├── views.rs  views/     titlebar.rs  license_gate.rs  setup.rs  main_view.rs
 │                        onboarding.rs onboarding/ (account signin schedule done)
-│                        settings.rs settings/ (account phone schedule timeoff pause export updates)
+│                        settings.rs settings/ (account schedule timeoff pause export updates)
 └── widgets.rs widgets/  status_hero.rs  next_punch.rs  device_pass.rs  week_strip.rs
-                         stats_row.rs  activity_list.rs  banners.rs  qr.rs
+                         stats_row.rs  activity_list.rs  banners.rs
 ```
 
 ### Coding standards
@@ -380,7 +380,10 @@ while the rest is built.
 - **Exit:** on each OS in CI, `install` writes jobs that call the binary with the contract flags. Re-running replaces
   them in place.
 
-### Phase 8 — Phone server
+### Phase 8 — Phone server (on hold, 11 Dec: not a priority)
+
+- **On hold.** 2.0 may cut over without the phone remote. Until this phase is done, the phone QR setting is hidden and
+  `remote_token` is left untouched for a rollback to 1.0.24.
 
 - `axum` on `0.0.0.0:${KEKA_REMOTE_PORT:-8377}`: the same routes, token, `kt` cookie and SSE ping every 15 s. It serves
   `ui/index.html` with the existing shim. Note: the phone page and the Rune window are two UIs to maintain.
@@ -398,7 +401,7 @@ while the rest is built.
   - onboarding (tenant URL, "Sign in with Keka" button that opens the OAuth window, schedule);
   - main view: status hero, worked-time timer, Clock in/out/Refresh, next punch, device-pass days, week strip, stats,
     activity, update/off-day/failure banners;
-  - settings: account, phone QR, schedule, time off, pause, CSV export, updates;
+  - settings: account, schedule, time off, pause, CSV export, updates (phone QR only once Phase 8 is done);
   - the setup panel while Chrome downloads.
 - **App behaviour:** `App::single_instance`, `App::tray` (macOS menu bar and others), the frameless window controls.
   State is pushed from core over a channel.
@@ -424,7 +427,7 @@ while the rest is built.
 
 - Release `v2.0.0` from `main` after merging this branch.
 - **Cutover criteria:**
-  - Phases 0–10 exits are met;
+  - the exits of Phases 0–7, 9 and 10 are met (Phase 8 is on hold and doesn't block cutover);
   - one week of real alpha punches on this machine with no miss;
   - Nishant's machine-locked key verifies on 2.0.
 - **Clean-up:** a final commit removes everything in *Deleted at cutover*. CI then runs green with no Python.
@@ -504,7 +507,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 5 — Browser sign-in (done locally; real sign-in 11 Dec: tokens + expires_at captured, summary 200, refresh rotated, 1.0.24 loads the page; second sign-in method still to try)
 - [ ] Phase 6 — Punch engine
 - [ ] Phase 7 — CLI, watchdog, schedules
-- [ ] Phase 8 — Phone server
+- [ ] Phase 8 — Phone server (on hold)
 - [ ] Phase 9 — Rune UI
 - [ ] Phase 10 — Packaging and release
 - [ ] Phase 11 — Cutover

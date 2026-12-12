@@ -6,14 +6,15 @@ sequenceDiagram
   participant K as Keka page + app.keka.com
   U->>S: Sign in with Keka
   S->>S: CfT 159 in ms-playwright/cft-…, SHA-256 checked
-  S->>C: launch visible, fresh profile, HTTPS errors respected
-  C->>K: open tenant URL
-  K-->>C: /connect/authorize (OIDC + PKCE)
+  S->>C: launch visible, fresh profile (1 min to start)
+  S->>C: Target.createTarget at the tenant URL, close other tabs
+  C->>K: /connect/authorize (OIDC + PKCE)
   U->>K: Microsoft, password or mobile OTP
   K-->>C: tokens in tenant localStorage
-  loop every 1 s, up to 10 min
-    S->>C: read tenant localStorage
+  loop every 1 s, up to 10 min (each CDP call 5 s)
+    S->>C: Runtime.evaluate: localStorage only if origin is the tenant
   end
-  Note over S,C: access_token, refresh_token, expires_at all present
+  Note over S,C: access_token, refresh_token, expires_at present
+  S->>C: read cookies, keep the tenant's and *.keka.com only
   S->>S: write session.json under session.lock
   S->>C: close window, delete profile

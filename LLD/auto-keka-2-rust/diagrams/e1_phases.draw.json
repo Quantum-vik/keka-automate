@@ -155,7 +155,7 @@
 "y": 0,
 "w": 150,
 "h": 64,
-"c": "ok",
+"c": "ask",
 "text": "P5\nSign-in",
 "s": 16,
 "id": "p5"
@@ -286,7 +286,7 @@
 "y": 170,
 "w": 150,
 "h": 64,
-"c": "blue",
+"c": "ok",
 "text": "P10\nPackaging",
 "s": 16,
 "id": "p10"
@@ -316,7 +316,7 @@
 "y": 170,
 "w": 150,
 "h": 64,
-"c": "blue",
+"c": "ask",
 "text": "P11\nCutover",
 "s": 16,
 "id": "p11"
@@ -362,7 +362,7 @@
 "y": 262,
 "s": 16,
 "c": "body",
-"text": "built (code done)"
+"text": "built, CI green on 3 OSes"
 },
 {
 "t": "rectangle",
@@ -378,12 +378,12 @@
 "y": 296,
 "s": 16,
 "c": "body",
-"text": "partly done: U1 and the clocked-in U3 sample on 14 Dec"
+"text": "partly done: P0 U1 capture and clocked-in U3 sample, Mon 14 Dec;\nP5 a real sign-in re-check; P11 clean-up done, merge and v2.0.0 wait"
 },
 {
 "t": "rectangle",
 "x": 0,
-"y": 328,
+"y": 350,
 "w": 40,
 "h": 24,
 "c": "white"
@@ -391,31 +391,15 @@
 {
 "t": "text",
 "x": 55,
-"y": 330,
+"y": 352,
 "s": 16,
 "c": "body",
 "text": "on hold, doesn't block cutover"
 },
 {
-"t": "rectangle",
-"x": 0,
-"y": 362,
-"w": 40,
-"h": 24,
-"c": "blue"
-},
-{
-"t": "text",
-"x": 55,
-"y": 364,
-"s": 16,
-"c": "body",
-"text": "not started"
-},
-{
 "t": "text",
 "x": 0,
-"y": 405,
+"y": 392,
 "s": 16,
 "c": "ok",
 "text": "The shadow run (P3) decides without punching from Mon 14 Dec, for 10 working days."

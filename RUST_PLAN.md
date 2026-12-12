@@ -84,7 +84,7 @@ Phase 0 results (11 Dec 2026, after the 20:00 clock-out):
   - Day off (6 Dec, Sat): `dayType: 2`, no entries.
   - Working day: `dayType: 0`. `getcurrentdate` returns Keka's local time without a zone (`2026-12-11T20:00:41.11`).
   - Still to check: the clocked-in sample, Mon 14 Dec after 11:00.
-- **U1, open. Capture plan (decided 11 Dec):** Mon 14 Dec about 10:55 the user clocks in by hand in the Rust
+- **U1, open. Capture plan (decided 11 Dec):** Mon 14 Dec about 10:40 (a fresh window may ask for OTP) the user clocks in by hand in the Rust
   sign-in window on the attendance page while CDP records the `webclockin` request (method, path, body field names and
   value types, response status and shape; no tokens). 1.0.24's 11:00 run then finds the user clocked in and skips.
 - **U1 notes:** `webclockin` very likely posts the same fields a time entry has (`punchStatus`,
@@ -515,9 +515,9 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 
 ## Progress
 
-- [ ] Phase 0 — Spikes (U2 done, U3 needs the clocked-in sample, U1 and CDP open)
-- [ ] Phase 1 — Scaffold and fixtures (done locally; CI on 3 OSes pending the push)
-- [ ] Phase 2 — Data layer and license (done locally; Windows/macOS lock and machine-id checks run in CI after the push)
+- [ ] Phase 0 — Spikes (U2 and CDP done; U3 needs the clocked-in sample; U1 capture Mon 14 Dec ~10:40, tool dry-run tested)
+- [x] Phase 1 — Scaffold and fixtures (CI green on 3 OSes)
+- [x] Phase 2 — Data layer and license (CI green on 3 OSes, machine-id parity on each)
 - [ ] Phase 3 — API read path and shadow run (code done locally; shadow timers installed 11 Dec, 10-day run starts Mon 14 Dec)
 - [ ] Phase 4 — Auth (done locally; real refresh 11 Dec 22:39: rotated, 24 h, 1.0.24 still signs in)
 - [ ] Phase 5 — Browser sign-in (done locally; real sign-in 11 Dec: tokens + expires_at captured, summary 200, refresh rotated, 1.0.24 loads the page; second sign-in method still to try)

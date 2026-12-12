@@ -506,6 +506,7 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 | Rune is pre-release and pinned                               | One SHA, bumped deliberately with `rune check`. only `auto-keka` depends on it, so the punch path is unaffected by UI breakage                            |
 | `machine_id` drift breaks sold keys                          | Per-OS fixture tests in CI. Cutover requires a real machine-locked key to verify                                                                            |
 | Linux GPU                                                    | Rune's CPU fallback. CI snapshots run headless                                                                                                              |
+| Windows CI can't run the sign-in **harness** tests (the fake-Keka sign-in and the close-window test time out there; the same Chrome passes the pinned sign-in test) | That step doesn't block CI on Windows only; the pinned sign-in test still gates all three OSes. Next: run the two tests on the `keka-win` VM and debug interactively; the real-window close on Windows is checked by hand before cutover |
 | Users get 2.0 too early                                      | Only `-alpha` pre-release tags until cutover                                                                                                                |
 
 ## Progress

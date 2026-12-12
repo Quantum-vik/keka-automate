@@ -58,10 +58,12 @@ jobs:
         run: |
           cargo test -p keka-infra --test browser -- --exact sign_in_saves_the_tokens_and_cookies_the_page_stored
           cargo test -p keka-infra --test browser -- --exact closing_the_sign_in_window_cancels_soon_without_writing_a_session
+          cargo test -p keka-infra --example capture_clock_in_request -- --exact tests::a_clock_in_on_a_fake_keka_is_summarised_without_its_secrets
       - run: >-
           cargo test --workspace --no-fail-fast --
           --skip sign_in_saves_the_tokens_and_cookies_the_page_stored
           --skip closing_the_sign_in_window_cancels_soon_without_writing_a_session
+          --skip a_clock_in_on_a_fake_keka_is_summarised_without_its_secrets
       # Rust's --machine-id must equal 1.0.24's on every OS. Prints only the verdict, never the ids.
       - name: machine_id matches Python
         shell: bash

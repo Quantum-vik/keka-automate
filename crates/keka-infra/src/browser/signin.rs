@@ -25,7 +25,7 @@ pub(crate) const SIGN_IN_TIME_LIMIT: Duration = Duration::from_mins(10);
 const LAUNCH_TIMEOUT: Duration = Duration::from_mins(1);
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
 // Once Chrome has exited, chromiumoxide never answers: its 30 s request timeout doesn't fire then.
-const CDP_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CDP_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
 // chromiumoxide never answers once Chrome has exited; a running Chrome gets chromiumoxide's own
 // 30 s to open the tab.
 const OPEN_TAB_TIMEOUT: Duration = Duration::from_secs(30);
@@ -131,23 +131,7 @@ impl SignInSession {
         &self,
         browser: &mut Browser,
     ) -> Result<StorageState, SignInError> {
-        // Not `new_page`: it waits for the page to load and fails if the tab closes first. Not a
-        // blank tab sent on by script: on Windows that navigation was sometimes never made. Chrome
-        // opens the tenant itself, and the page handle is picked up once it attaches.
-        let sign_in_tab = timeout(
-            OPEN_TAB_TIMEOUT,
-            browser.execute(CreateTargetParams::new(self.tenant_url.as_str())),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok);
-        let Some(sign_in_tab) = sign_in_tab else {
-            return Err(read_chrome_exit(browser).unwrap_or_else(|| {
-                SignInError::BrowserUnavailable("Chrome opened no page".to_owned())
-            }));
-        };
-        let sign_in_tab = sign_in_tab.result.target_id;
-        close_other_tabs(browser, &sign_in_tab).await;
+        let sign_in_tab = open_only_tab(browser, &self.tenant_url).await?;
         // Checked in the page, so other sites' storage never reaches this process.
         let read_local_storage_js = format!(
             "location.origin === {} ? Object.entries(localStorage) : null",
@@ -173,15 +157,14 @@ impl SignInSession {
                 }
                 None => continue,
             }
-            let Some(page) = timeout(CDP_ANSWER_TIMEOUT, browser.get_page(sign_in_tab.clone()))
-                .await
-                .ok()
-                .and_then(Result::ok)
-            else {
+            let Some(page) = find_attached_page(browser, &sign_in_tab).await else {
                 continue;
             };
             // Reads fail while the page is on Keka's or Microsoft's sign-in, which is normal.
-            let Some(local_storage) = read_local_storage(&page, &read_local_storage_js).await
+            let Some(local_storage): Option<Vec<(String, String)>> =
+                evaluate_in_current_context(&page, &read_local_storage_js)
+                    .await
+                    .and_then(|value| serde_json::from_value(value).ok())
             else {
                 continue;
             };
@@ -208,8 +191,36 @@ impl SignInSession {
     }
 }
 
+// Not `new_page`: it waits for the page to load and fails if the tab closes first. Not a blank tab
+// sent on by script: on Windows that navigation was sometimes never made. Chrome opens the URL
+// itself, and the page handle is picked up once it attaches (`find_attached_page`).
+pub async fn open_only_tab(browser: &mut Browser, url: &str) -> Result<TargetId, SignInError> {
+    let created = timeout(
+        OPEN_TAB_TIMEOUT,
+        browser.execute(CreateTargetParams::new(url)),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok);
+    let Some(created) = created else {
+        return Err(read_chrome_exit(browser).unwrap_or_else(|| {
+            SignInError::BrowserUnavailable("Chrome opened no page".to_owned())
+        }));
+    };
+    let tab = created.result.target_id;
+    close_other_tabs(browser, &tab).await;
+    Ok(tab)
+}
+
+pub async fn find_attached_page(browser: &Browser, tab: &TargetId) -> Option<Page> {
+    timeout(CDP_ANSWER_TIMEOUT, browser.get_page(tab.clone()))
+        .await
+        .ok()?
+        .ok()
+}
+
 // On Windows and Linux, closing the window quits Chrome.
-fn read_chrome_exit(browser: &mut Browser) -> Option<SignInError> {
+pub fn read_chrome_exit(browser: &mut Browser) -> Option<SignInError> {
     let status = browser.try_wait().ok().flatten()?;
     Some(if status.success() {
         SignInError::Cancelled
@@ -280,7 +291,7 @@ pub async fn close_browser(browser: &mut Browser) {
 }
 
 // Windows may keep Chrome's files locked a moment after it exits.
-async fn delete_profile_dir(profile_dir: &Path) {
+pub async fn delete_profile_dir(profile_dir: &Path) {
     for _ in 0..PROFILE_DELETE_ATTEMPTS {
         if remove_dir_if_present(profile_dir).is_ok() {
             return;
@@ -324,19 +335,16 @@ async fn close_other_tabs(browser: &Browser, sign_in_tab: &TargetId) {
 // Not `page.evaluate`: it sends the execution context id chromiumoxide last saw, which a
 // cross-origin navigation can leave pointing at a context that is gone. With none, Chrome uses the
 // page's current one.
-async fn read_local_storage(
-    page: &Page,
-    read_local_storage_js: &str,
-) -> Option<Vec<(String, String)>> {
+pub async fn evaluate_in_current_context(page: &Page, js: &str) -> Option<serde_json::Value> {
     let evaluation = EvaluateParams {
         return_by_value: Some(true),
-        ..EvaluateParams::new(read_local_storage_js)
+        ..EvaluateParams::new(js)
     };
     let answer = timeout(CDP_ANSWER_TIMEOUT, page.execute(evaluation))
         .await
         .ok()?
         .ok()?;
-    serde_json::from_value(answer.result.result.value?).ok()
+    answer.result.result.value
 }
 
 // Playwright's `storageState()` shape: its 8 cookie fields, `sameSite` defaulting to Lax, and

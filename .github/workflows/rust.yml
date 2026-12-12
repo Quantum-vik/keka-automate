@@ -9,7 +9,6 @@ on:
       - "*.toml"
       - "crates/**"
       - "fixtures/**"
-      - "license.py"
       - ".github/workflows/rust.yml"
 
 jobs:
@@ -24,11 +23,6 @@ jobs:
       KEKA_BROWSERS_DIR: ${{ github.workspace }}/chrome-for-testing
     steps:
       - uses: actions/checkout@v5
-      # Log this OS's machine_id source and hash (stdlib only), before anything can fail.
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - run: python fixtures/gen_fixtures.py --machine-id-only
       # The window's snapshots render on Mesa's software drivers (lavapipe, llvmpipe): no GPU here.
       - if: runner.os == 'Linux'
         run: |
@@ -37,6 +31,7 @@ jobs:
           echo "LIBGL_ALWAYS_SOFTWARE=1" >> "$GITHUB_ENV"
       # And on WARP, Direct3D 12's software adapter, named so Rune never waits for a display GPU.
       - if: runner.os == 'Windows'
+        shell: pwsh
         run: echo "WGPU_ADAPTER_NAME=Microsoft Basic Render Driver" >> $env:GITHUB_ENV
       # cargo installs the toolchain pinned in rust-toolchain.toml on first use.
       - run: cargo fmt --all --check
@@ -64,11 +59,31 @@ jobs:
           --skip sign_in_saves_the_tokens_and_cookies_the_page_stored
           --skip closing_the_sign_in_window_cancels_soon_without_writing_a_session
           --skip a_clock_in_on_a_fake_keka_is_summarised_without_its_secrets
-      # Rust's --machine-id must equal 1.0.24's on every OS. Prints only the verdict, never the ids.
-      - name: machine_id matches Python
+      # Rust's --machine-id must equal 1.0's: the first 16 hex of the sha256 of the OS's id text, read
+      # as 1.0.24 read it. Prints only the verdict, never the ids.
+      - name: machine_id matches 1.0 (Linux, macOS)
+        if: runner.os != 'Windows'
         shell: bash
         run: |
-          py=$(python -c "import sys; sys.modules['keka_common'] = None; import license; print(license.machine_id() or 'unavailable on this machine')" | tr -d '\r')
-          rs=$(cargo run -q -p auto-keka -- --machine-id | tr -d '\r')
-          # Both sides "unavailable" would prove nothing.
-          if [ "$py" = "$rs" ] && [ "$py" != "unavailable on this machine" ]; then echo match; else echo MISMATCH; exit 1; fi
+          raw=
+          if [ "$RUNNER_OS" = macOS ]; then
+            raw=$(ioreg -rd1 -c IOPlatformExpertDevice | awk -F'"' '/IOPlatformUUID/ && !id {id=$(NF-1)} END {print id}')
+          else
+            for path in /etc/machine-id /var/lib/dbus/machine-id; do
+              raw=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$path" 2>/dev/null) && [ -n "$raw" ] && break
+            done
+          fi
+          [ -n "$raw" ] || { echo "no machine id on this runner"; exit 1; }
+          expected=$(printf %s "$raw" | shasum -a 256 | cut -c1-16)
+          actual=$(cargo run -q -p auto-keka -- --machine-id)
+          if [ "$actual" = "$expected" ]; then echo match; else echo MISMATCH; exit 1; fi
+      - name: machine_id matches 1.0 (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $raw = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid
+          if (-not $raw) { throw "no MachineGuid on this runner" }
+          $hash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($raw))
+          $expected = (-join ($hash | ForEach-Object { $_.ToString('x2') })).Substring(0, 16)
+          $actual = (cargo run -q -p auto-keka -- --machine-id | Out-String).Trim()
+          if ($actual -eq $expected) { 'match' } else { 'MISMATCH'; exit 1 }

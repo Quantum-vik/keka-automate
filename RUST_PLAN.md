@@ -435,6 +435,10 @@ while the rest is built.
 
 ### Phase 11 — Cutover
 
+- **Branch model (decided 12 Dec):** `main` keeps the 1.0 Python app for hotfixes and rollback. `rust-rewrite` is made
+  Rust-only now (the clean-up below runs early, on this branch). After the 10-day shadow run, `rust-rewrite` becomes
+  `main` and `v2.0.0` is released from it.
+
 - Release `v2.0.0` from `main` after merging this branch.
 - **Cutover criteria:**
   - the exits of Phases 0–7, 9 and 10 are met (Phase 8 is on hold and doesn't block cutover);
@@ -523,4 +527,4 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 9 — Rune UI (built and merged 12 Dec; real window check with the user pending)
 - [ ] Phase 10 — Packaging and release (artifacts build on 3 OSes; release AppImage and exe pass the smoke test on the clean
   Ubuntu 26.04 and Windows 11 VMs, 12 Dec; schedule install from the window and macOS install still to check; no tag yet)
-- [ ] Phase 11 — Cutover
+- [ ] Phase 11 — Cutover (clean-up done early on rust-rewrite, 12 Dec: Rust-only; merge to main and v2.0.0 after the shadow run and alpha week)

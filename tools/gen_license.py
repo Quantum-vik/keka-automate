@@ -16,8 +16,8 @@ On first run it creates tools/license_private.pem — the secret signing key.
 KEEP IT SECRET and BACK IT UP: anyone with it can mint free licenses, and if you
 lose it every key you've sold becomes unverifiable. It is git-ignored.
 
-After creating the key once, paste the printed PUBLIC KEY into license.py's
-PUBLIC_KEY_HEX, then ship the app. Give each buyer the printed LICENSE KEY.
+After creating the key once, put the printed PUBLIC KEY (hex) into the PUBLIC_KEY bytes in
+crates/keka-domain/src/license.rs, then ship the app. Give each buyer the printed LICENSE KEY.
 """
 
 import os
@@ -71,7 +71,7 @@ def main():
     key = load_or_create_key()
 
     if a.pubkey or not a.name:
-        print("PUBLIC KEY (paste into license.py → PUBLIC_KEY_HEX):")
+        print("PUBLIC KEY (as bytes into PUBLIC_KEY in crates/keka-domain/src/license.rs):")
         print("  " + public_hex(key))
         if not a.name and not a.pubkey:
             print("\n(give --name to also mint a license key)")
@@ -85,7 +85,7 @@ def main():
     sig = key.sign(payload)
     license_key = _b64(payload) + "." + _b64(sig)
 
-    print("PUBLIC KEY (paste into license.py → PUBLIC_KEY_HEX):")
+    print("PUBLIC KEY (as bytes into PUBLIC_KEY in crates/keka-domain/src/license.rs):")
     print("  " + public_hex(key))
     print("\nLICENSE KEY (give to the buyer):")
     print("  " + license_key)

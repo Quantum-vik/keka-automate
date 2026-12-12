@@ -2,33 +2,15 @@
 .env
 session.json
 logs/
-.venv/
-__pycache__/
-*.pyc
 
 # design handoff artifacts
-Better UI designs.zip
 *.zip
-Auto-Keka.app/
 *.icns
-packaging/auto-keka.ico
-
-# Note: Auto-Keka.command / .sh / .bat are the tracked double-click launchers.
+.gstack/
 
 # Licensing secrets — NEVER commit
 tools/license_private.pem
 license.key
-
-# Nuitka / build output
-dist/
-*.build/
-*.dist/
-*.onefile-build/
-.gstack/
-
-# Swift / macOS native client build output
-macos/.build/
-macos/build/
 
 # LLD PDF build intermediates
 LLD/*/_build/

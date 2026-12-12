@@ -2,12 +2,11 @@
 //!
 //! The session goes to `<scratch folder>/session.json`, never the real one; Chrome for Testing is
 //! installed into the real `ms-playwright` folder, beside 1.0.24's browsers and unused by them.
-//! The new file is then checked read-only: one `summary` GET with the new token, and 1.0.24's own
-//! `session_health` on it.
+//! The new file is then checked read-only: one `summary` GET with the new token.
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::path::PathBuf;
+use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, fs};
 
@@ -17,18 +16,6 @@ use keka_infra::browser::signin::{BrowserWindow, sign_in_with_keka};
 use keka_infra::keka::KekaClient;
 use keka_infra::paths::{locate_browsers_dir, locate_data_dir};
 use keka_infra::store::env_file::read_env_file;
-
-// 1.0.24's `session_health`, compiled alone from its source with `SESSION_FILE` pointed at the
-// scratch file: importing keka_common would touch the real data folder and need Playwright.
-const SESSION_HEALTH_SCRIPT: &str = r#"
-import ast, base64, json, os, sys, time
-repo, session_file = sys.argv[1:]
-src = ast.parse(open(os.path.join(repo, "keka_common.py"), encoding="utf-8").read())
-ns = {"os": os, "json": json, "time": time, "base64": base64, "SESSION_FILE": session_file}
-exec(compile(ast.Module([n for n in src.body if getattr(n, "name", "") in {"_jwt_exp", "session_health"}], []),
-             "keka_common.py", "exec"), ns)
-print(json.dumps(ns["session_health"]()["alive"]))
-"#;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
@@ -58,7 +45,6 @@ async fn sign_in_once() -> Result<(), Box<dyn Error>> {
         .ok_or("KEKA_BASE_URL is not set")?;
     let chrome_executable =
         ensure_chrome_for_testing(&locate_browsers_dir().ok_or("no home folder")?).await?;
-    let session_path = scratch_dir.join("session.json");
 
     let state = match sign_in_with_keka(
         &chrome_executable,
@@ -92,30 +78,5 @@ async fn sign_in_once() -> Result<(), Box<dyn Error>> {
         Ok(Err(error)) => println!("summary failed: {error}"),
         Err(_) => println!("summary: no answer within a minute"),
     }
-    println!(
-        "session_health alive: {}",
-        read_session_health(&session_path)?
-    );
     Ok(())
-}
-
-fn read_session_health(session_path: &Path) -> Result<String, Box<dyn Error>> {
-    let python = ["python3", "python"]
-        .into_iter()
-        .find(|name| {
-            Command::new(name)
-                .arg("--version")
-                .output()
-                .is_ok_and(|output| output.status.success())
-        })
-        .ok_or("no python3 or python on PATH for 1.0.24's session_health")?;
-    let output = Command::new(python)
-        .args(["-c", SESSION_HEALTH_SCRIPT])
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .arg(session_path)
-        .output()?;
-    if !output.status.success() {
-        return Err("1.0.24's session_health failed".into());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }

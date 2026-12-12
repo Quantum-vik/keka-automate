@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Linux: wrap the compiled onefile binary in an AppImage — one file that runs on
+# Linux: wrap the compiled binary in an AppImage — one file that runs on
 # any x86_64 distro and carries its own name, icon and .desktop entry.
 #
 #   packaging/make_appimage.sh <binary> <icon.png> <out.AppImage>

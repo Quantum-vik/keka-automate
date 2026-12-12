@@ -12,7 +12,7 @@ use keka_infra::os::scheduler::{CommandOutput, CommandRunner, OsScheduler, UserS
 use serde::Deserialize;
 use tempfile::TempDir;
 
-// The same inputs `fixtures/gen_schedule_fixtures.py` gives 1.0.24's own writers.
+// The inputs 1.0.24's own writers were given to record `fixtures/schedules/`.
 const LINUX_APP: &str = "/home/user/Apps 100%/Auto-Keka $HOME.AppImage";
 const MACOS_APP: &str = "/Applications/Auto-Keka.app/Contents/MacOS/Auto-Keka";
 const WINDOWS_APP: &str = r"C:\Users\user\AppData\Local\Programs\Auto-Keka\Auto-Keka.exe";

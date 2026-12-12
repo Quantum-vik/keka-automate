@@ -55,6 +55,8 @@ jobs:
       VERSION: ${{ needs.guard.outputs.version }}
       HAS_APPLE_SIGNING: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
       HAS_WINDOWS_SIGNING: ${{ secrets.WINDOWS_CERTIFICATE_PFX != '' }}
+      # Rune falls back to wgpu on macOS 11 and 12; arm64 Macs start at 11.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
     defaults:
       run:
         shell: bash
@@ -65,7 +67,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libwayland-dev
       # cargo installs the toolchain pinned in rust-toolchain.toml on first use.
-      - run: cargo build --release --locked -p auto-keka
+      - if: runner.os != 'macOS'
+        run: cargo build --release --locked -p auto-keka
+      - name: Build (macOS arm64 and x86_64)
+        if: runner.os == 'macOS'
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-apple-darwin
+          cargo build --release --locked -p auto-keka --target aarch64-apple-darwin --target x86_64-apple-darwin
 
       # Rune draws on the CPU when the host has no Vulkan driver, so the AppImage bundles no Mesa
       # or Vulkan loader; the host's glibc, libxkbcommon and libwayland are used.
@@ -82,7 +91,9 @@ jobs:
         run: |
           app=build/Auto-Keka.app
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" AutoKeka.iconset
-          cp target/release/auto-keka "$app/Contents/MacOS/keka_ui"
+          lipo -create -output "$app/Contents/MacOS/keka_ui" \
+            target/aarch64-apple-darwin/release/auto-keka target/x86_64-apple-darwin/release/auto-keka
+          vtool -show-build "$app/Contents/MacOS/keka_ui"
           for size in 16 32 128 256 512; do
             sips -z $size $size packaging/icon.png --out "AutoKeka.iconset/icon_${size}x${size}.png" >/dev/null
             double=$((size * 2))
@@ -103,6 +114,7 @@ jobs:
             <key>CFBundlePackageType</key><string>APPL</string>
             <key>CFBundleShortVersionString</key><string>$VERSION</string>
             <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>$MACOSX_DEPLOYMENT_TARGET</string>
             <key>NSHighResolutionCapable</key><true/>
           </dict>
           </plist>
@@ -127,7 +139,20 @@ jobs:
 
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
-        run: bash packaging/smoke_test.sh build/Auto-Keka.app/Contents/MacOS/keka_ui "$VERSION"
+        run: |
+          bin=build/Auto-Keka.app/Contents/MacOS/keka_ui
+          bash packaging/smoke_test.sh "$bin" "$VERSION"
+          archs="$(lipo -archs "$bin")"
+          echo "lipo -archs: $archs"
+          [[ " $archs " == *" x86_64 "* && " $archs " == *" arm64 "* ]] \
+            || { echo "::error::keka_ui is not universal: $archs"; exit 1; }
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            out="$(arch -x86_64 "$bin" --version)"
+            echo "x86_64 --version: $out"
+            [ "$out" = "Auto-Keka $VERSION" ] || { echo "::error::x86_64 --version printed $out"; exit 1; }
+          else
+            echo "::warning::No Rosetta on this runner; the x86_64 slice was not run"
+          fi
 
       - name: Disk image (macOS)
         if: runner.os == 'macOS'

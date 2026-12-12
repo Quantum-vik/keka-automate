@@ -25,9 +25,11 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
 
 ## Open decisions (answer before the phase named)
 
-1. ~~Should `--punch` require a valid license?~~ **Decided 11 Dec: no, as in 1.0.24.** Only the window and the phone
-   page check the license; a license problem never blocks a punch.
-2. **Commit `feat/license-manager` first?** (Phase 1) The license fixtures are minted with `gen_license.py`.
+1. ~~Should `--punch` require a valid license?~~ **Decided 11 Dec: no, as in 1.0.24. Amended 12 Dec for monthly
+   plans:** a key with an expiry date that has passed (by Keka's date) blocks punches. Lifetime keys still never block
+   a punch. See Phase 12.
+2. **Commit `feat/license-manager` first?** (Phase 1) The license fixtures are minted with `gen_license.py`. Decided
+   12 Dec: yes, before the first monthly key is sold (Phase 12 needs its renew).
 3. **Drop `--serve` and `sidecar.json`?** (Phase 8) Only the Swift client used them. The plan below drops them and
    moves the smoke test to `--version` plus a headless `--snap`.
 4. ~~Keep the password in `.env`?~~ **Decided 11 Dec: OAuth sign-in, no stored password.** 2.0 never writes
@@ -35,6 +37,9 @@ Branch: `rust-rewrite` (from `main` @ `b216177`, v1.0.24). Written 11 Dec 2026.
    the password fallback in Phase 5 is ever built.
 5. **Build the password + captcha fallback?** (after Phase 3's shadow run) Only if the shadow run shows refresh tokens
    dying while nobody is at the machine, so unattended re-login is really needed.
+6. **Does a missing key block punches too?** (Phase 12) If not, a lapsed monthly user can delete `license.key` and
+   punches resume. Blocking it is safe only if every sold user already has a key on disk (the window gate makes setup
+   impossible without one; a 1.0 install set up with `keka_setup.py` alone may not).
 
 ## What we know about Keka (read-only probes, 9–11 Dec 2026)
 
@@ -448,6 +453,29 @@ while the rest is built.
 - **Rollback:** reinstall the 1.0.24 AppImage at the same path. The schedules, `session.json` and the license keep
   working, because 2.0 kept the formats.
 
+### Phase 12 — Monthly subscriptions (decided 12 Dec)
+
+Sell monthly keys only to 2.0 installs: 1.0.24 never blocks a punch, so an expired monthly key there only locks the
+window. The key format already carries the expiry (`x`) and plan (`p`); no format change.
+
+- **Domain:** `verify_license_key` returns `Active(claims) / Expired(claims) / Invalid`. Signature and machine are
+  checked first, so an expired key still says whose it was. New rows in the license vectors, signed with the throwaway
+  key.
+- **Punch path:** `run_punch` checks the key against the date it already fetches from Keka (`current_date`), not the
+  local clock, so winding the clock back does nothing. Expired → `Skipped("subscription ended")`, a notification, no
+  POST. Lifetime keys (`x = 0`) pass as today. Decision 6 settles a missing key.
+- **Window:** a `License::Expired { holder, expired_on }` screen ("Your subscription ended on …, paste your renewal
+  key") and an "Expires in N days" banner in the last 7 days. The window uses the local clock (it may be offline).
+- **Seller tools:** commit `feat/license-manager` (decision 2). `renew` extends from the later of now and the old
+  expiry, so renewing early loses no days. A `monthly` preset: `--days 31 --plan monthly`. Grace is minted in
+  (expiry = paid-through date + 3 days); the app has no grace logic.
+- **Renewal delivery (stage A):** by hand. On payment, Renew in the manager, send the key, the user pastes it.
+- **Later (stage B, at about 20+ subscribers):** Razorpay Subscriptions (UPI Autopay) webhook mints the next key on a
+  small server and the app fetches it. Not designed yet.
+- **Known ceiling:** offline checks can be beaten by patching the binary. Accepted.
+- **Exit:** an expired monthly key skips a scheduled punch (fake Keka) and shows the expired screen; a lifetime key and
+  Nishant's machine-locked key still punch; an early renew keeps the remaining days.
+
 ## Deleted at cutover
 
 Phase 11's last commit removes everything 2.0 no longer needs. The repo then holds the Rust workspace and
@@ -528,3 +556,4 @@ Toolchain: Rust 1.99.1, edition 2024 (Rune's pin). `tesseract` is no longer need
 - [ ] Phase 10 — Packaging and release (artifacts build on 3 OSes; release AppImage and exe pass the smoke test on the clean
   Ubuntu 26.04 and Windows 11 VMs, 12 Dec; schedule install from the window and macOS install still to check; no tag yet)
 - [ ] Phase 11 — Cutover (clean-up done early on rust-rewrite, 12 Dec: Rust-only; merge to main and v2.0.0 after the shadow run and alpha week)
+- [ ] Phase 12 — Monthly subscriptions (planned 12 Dec: expired keys block punches, renewals reissued by hand)
